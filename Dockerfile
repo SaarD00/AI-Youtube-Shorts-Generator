@@ -6,7 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -29,6 +29,6 @@ EXPOSE 8000
 
 # One worker on purpose: the job state that tracks the running render lives in
 # process memory, so a second worker would report "idle" while a render is going.
-# Long timeout because a request returns only after the batch is handed off.
+# Exports can take several minutes; requests return after the render completes.
 CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", \
-     "--timeout", "120", "webapp:app"]
+     "--timeout", "600", "webapp:app"]

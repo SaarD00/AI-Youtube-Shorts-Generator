@@ -163,9 +163,8 @@ Schedule a daily short with cron:
 
 ## 📱 Web Interface
 
-`webapp.py` is a phone-friendly UI over the same pipeline: pick a topic and a
-voice, watch the log live, then play or download the finished MP4 straight to
-your device.
+`webapp.py` includes Shorts Studio for composing uploaded gameplay and webcam
+footage, plus the original topic-and-voice generator.
 
 ```bash
 pip install -r requirements.txt
@@ -179,6 +178,25 @@ APP_PASSWORD=pick-something python webapp.py --host 0.0.0.0 --port 8000
 
 Then open `http://<your-computer-ip>:8000` on the phone.
 
+- **Shorts Studio workflow:** choose a gameplay clip and record webcam footage
+  in the browser or upload a recording; set the layout, trim start/duration,
+  position/size/shape, crop/zoom, playback speed, caption, audio levels, and
+  30/60 FPS; preview the layers; then export and download the MP4. Background
+  music is optional. Supported video inputs are MP4, MOV, M4V, WebM, MKV, and
+  AVI; background audio supports MP3, WAV, M4A, AAC, and OGG.
+- The default composition places webcam footage above gameplay. Picture-in-
+  picture places a resizable webcam layer over center-cropped gameplay. The
+  FFmpeg compositor produces 1080 × 1920 H.264/AAC MP4 files in `assets/final`.
+  Source uploads are temporary and removed after each render.
+- Webcam recording needs browser camera/microphone permission and a secure
+  context (localhost or HTTPS). An export displays an indeterminate progress
+  indicator while the local FFmpeg render runs.
+- **YouTube URLs provide an embedded preview only.** The app does not download
+  or extract YouTube video; import a separately obtained source only when you
+  have the rights and platform permission to reuse it. Captions are currently
+  manually entered; automatic speech transcription is not implemented.
+- Requires the FFmpeg executable on `PATH` in addition to the Python
+  `ffmpeg-python` package. The editor limits each request to 1 GiB.
 - One run at a time — rendering saturates the CPU, so a second concurrent run
   would only make both slower. Starting one while another is going returns a
   clear error instead of queueing silently.

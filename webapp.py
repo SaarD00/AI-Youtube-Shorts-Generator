@@ -16,6 +16,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import uuid
 from datetime import datetime
 from functools import wraps
 
@@ -23,10 +24,19 @@ from dotenv import load_dotenv
 from flask import (Flask, abort, redirect, render_template, request,
                    send_file, session, url_for)
 
+from modules.shorts_editor import (
+    render_short,
+    validate_audio_file,
+    validate_edit,
+    validate_video_file,
+    validate_youtube_url,
+)
+
 load_dotenv()
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 FINAL_DIR = os.path.join(PROJECT_ROOT, "assets", "final")
+EDITOR_UPLOAD_DIR = os.path.join(PROJECT_ROOT, "assets", "editor", "uploads")
 
 VOICES = [
     ("en-US-AvaNeural", "Ava — US female"),
@@ -40,6 +50,7 @@ VOICES = [
 
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY") or secrets.token_hex(32)
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024 * 1024
 
 
 class Job:
@@ -118,6 +129,7 @@ class Job:
 
 
 job = Job()
+editor_render_lock = threading.Lock()
 
 
 def password_required(view):
@@ -127,6 +139,11 @@ def password_required(view):
             return view(*args, **kwargs)
         return redirect(url_for("login", next=request.path))
     return wrapper
+
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return {"ok": False, "error": "The upload request exceeds the 1 GiB limit."}, 413
 
 
 def list_videos():
@@ -192,6 +209,83 @@ def index():
         videos=list_videos(),
         protected=bool(os.getenv("APP_PASSWORD")),
     )
+
+
+@app.route("/editor/export", methods=["POST"])
+@password_required
+def editor_export():
+    gameplay = request.files.get("gameplay")
+    webcam = request.files.get("webcam")
+    music = request.files.get("music")
+    try:
+        validate_video_file(gameplay, "gameplay")
+        validate_video_file(webcam, "webcam")
+        validate_audio_file(music)
+        edit = validate_edit(
+            request.form.get("layout", "stacked"),
+            request.form.get("start", "0"),
+            request.form.get("duration", "30"),
+            request.form.get("caption", ""),
+            settings=request.form,
+        )
+        source_url = (request.form.get("youtube_url") or "").strip()
+        if source_url:
+            validate_youtube_url(source_url)
+        audio_source = request.form.get("audio_source", "gameplay")
+        if audio_source not in {"gameplay", "webcam", "mute"}:
+            return {"ok": False, "error": "Choose a supported audio source."}, 400
+    except ValueError as error:
+        return {"ok": False, "error": str(error)}, 400
+
+    os.makedirs(EDITOR_UPLOAD_DIR, exist_ok=True)
+    os.makedirs(FINAL_DIR, exist_ok=True)
+    if not editor_render_lock.acquire(blocking=False):
+        return {"ok": False, "error": "A Shorts export is already in progress."}, 409
+    token = uuid.uuid4().hex
+    saved_uploads = []
+    output_name = f"short_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{token[:8]}.mp4"
+    output_path = os.path.join(FINAL_DIR, output_name)
+    rendered = False
+    try:
+        input_paths = []
+        for index, upload in enumerate((gameplay, webcam, music)):
+            if upload is None or not upload.filename:
+                input_paths.append(None)
+                continue
+            extension = os.path.splitext(upload.filename)[1].lower()
+            path = os.path.join(EDITOR_UPLOAD_DIR, f"{token}_{index}{extension}")
+            upload.save(path)
+            saved_uploads.append(path)
+            input_paths.append(path)
+        if input_paths[2]:
+            edit["music_path"] = input_paths[2]
+        render_short(
+            input_paths[0],
+            input_paths[1],
+            output_path,
+            edit,
+            audio_source=audio_source,
+        )
+        rendered = True
+        return {"ok": True, "name": output_name, "url": url_for("video", name=output_name)}
+    except FileNotFoundError:
+        return {"ok": False, "error": "FFmpeg is not installed or is not available on PATH."}, 503
+    except RuntimeError as error:
+        return {"ok": False, "error": str(error)}, 422
+    finally:
+        try:
+            for path in saved_uploads:
+                try:
+                    os.remove(path)
+                except OSError:
+                    app.logger.warning("Could not remove temporary editor upload: %s", path)
+            if not rendered and os.path.exists(output_path):
+                try:
+                    os.remove(output_path)
+                except OSError:
+                    app.logger.warning("Could not remove incomplete export: %s", output_path)
+        finally:
+            editor_render_lock.release()
 
 
 @app.route("/generate", methods=["POST"])
@@ -270,9 +364,9 @@ def main():
         )
 
     if not os.getenv("FLASK_SECRET_KEY"):
-        print("⚠️ FLASK_SECRET_KEY not set — using a random key, so logins drop on restart.")
+        print("Warning: FLASK_SECRET_KEY is not set; logins will not survive a restart.")
 
-    print(f"🌐 http://{args.host}:{args.port}")
+    print(f"http://{args.host}:{args.port}")
     app.run(host=args.host, port=args.port, debug=args.debug, threaded=True)
 
 

@@ -1,164 +1,516 @@
 {% extends "base.html" %}
+{% block title %}Shorts Studio — AutoShorts AI{% endblock %}
 {% block body %}
 <style>
-  .status { display: flex; align-items: center; gap: 9px; font-size: .9rem; margin-bottom: 12px; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
-  .dot.on { background: var(--ok); animation: pulse 1.4s infinite; }
-  .dot.fail { background: var(--err); }
-  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .3 } }
-  pre.log {
-    background: #0a0b0f;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 12px;
-    max-height: 300px;
-    overflow: auto;
-    font-size: .78rem;
-    line-height: 1.5;
-    white-space: pre-wrap;
-    word-break: break-word;
-    margin: 0;
-    color: #cbd0dd;
-  }
-  .vid { border-top: 1px solid var(--line); padding: 14px 0; }
-  .vid:first-of-type { border-top: 0; padding-top: 4px; }
-  .vid h3 { margin: 0 0 3px; font-size: .92rem; font-weight: 600; word-break: break-all; }
-  .vid .meta { color: var(--muted); font-size: .78rem; margin-bottom: 9px; }
-  video { width: 100%; max-height: 62vh; border-radius: 10px; background: #000; display: block; }
-  .acts { display: flex; gap: 9px; margin-top: 9px; }
-  .acts a, .acts button {
-    flex: 1; margin: 0; padding: 11px; font-size: .85rem; text-align: center;
-    text-decoration: none; border-radius: 9px; font-weight: 600;
-  }
-  .acts a { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
-  .acts button { background: transparent; border: 1px solid var(--line); color: var(--muted); }
-  .empty { color: var(--muted); font-size: .88rem; text-align: center; padding: 22px 0; }
-  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-  .top a { color: var(--muted); font-size: .8rem; text-decoration: none; }
+  .studio-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:22px; }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .brand-mark { width:42px; height:42px; display:grid; place-items:center; border-radius:13px; color:#fff; font-size:19px; background:linear-gradient(145deg,#8b5cf6,#5b35d5); box-shadow:0 8px 26px #6d47df44; }
+  .brand h1 { font-size:1.15rem; margin:0; letter-spacing:-.03em; }
+  .brand p { color:var(--muted); font-size:.78rem; margin:1px 0 0; }
+  .header-actions { display:flex; align-items:center; gap:12px; }
+  .header-actions a { color:var(--muted); text-decoration:none; font-size:.83rem; }
+  .saved-pill { border:1px solid var(--line); background:var(--panel); padding:7px 11px; border-radius:999px; font-size:.77rem; color:#b8c0d3; }
+  .editor-grid { display:grid; grid-template-columns:minmax(260px,1fr) minmax(255px,.86fr) minmax(270px,1fr); gap:17px; align-items:start; }
+  .panel { background:linear-gradient(160deg,#171923,#14161e); border:1px solid #292c39; border-radius:15px; padding:17px; box-shadow:0 14px 40px #00000014; }
+  .panel-title { display:flex; align-items:center; gap:9px; margin:0 0 3px; font-size:.94rem; font-weight:650; }
+  .step { display:grid; place-items:center; width:24px; height:24px; border-radius:8px; background:#282237; color:#bca2ff; font-size:.72rem; }
+  .panel-hint { color:var(--muted); font-size:.77rem; margin:0 0 15px 33px; }
+  .source-card { position:relative; border:1px dashed #3a3d4c; border-radius:12px; padding:13px; margin-top:11px; background:#13151c; transition:border-color .15s,background .15s; }
+  .source-card.ready { border-color:#7958d7; background:#1b1925; }
+  .source-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .source-name { font-size:.82rem; font-weight:600; }
+  .source-tag { color:#9c85d9; background:#2b2440; padding:3px 7px; border-radius:6px; font-size:.65rem; }
+  .source-card p { color:var(--muted); font-size:.73rem; margin:5px 0 10px; }
+  .file-button { display:inline-flex; align-items:center; gap:7px; border:1px solid #393b48; border-radius:8px; padding:8px 10px; font-size:.75rem; color:#e4e0ed; cursor:pointer; background:#22242e; }
+  .file-button:hover { border-color:#7760b3; }
+  .file-input { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+  .file-status { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#858b9d; font-size:.69rem; margin-top:7px; }
+  .record-controls { display:flex; gap:7px; margin-top:8px; }
+  .record-controls button { width:auto; padding:7px 9px; margin:0; font-size:.68rem; background:#282333; }
+  .record-controls button.recording { color:#ffc1bf; background:#48272c; }
+  .privacy-note { display:flex; gap:8px; padding:10px 11px; margin-top:14px; color:#aab1c2; background:#1c1d27; border-radius:9px; font-size:.71rem; line-height:1.45; }
+  .privacy-note strong { color:#ddd6f4; }
+  .stage-wrap { display:flex; justify-content:center; padding:9px 0 4px; }
+  .stage { position:relative; width:min(100%,258px); aspect-ratio:9/16; overflow:hidden; background:#090a0d; border:1px solid #363846; border-radius:16px; box-shadow:0 18px 45px #0008; }
+  .stage video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#090a0d; }
+  .stage .gameplay { display:none; }
+  .stage .webcam { display:none; }
+  .stage.layout-stacked .gameplay,.stage.layout-stacked .webcam { display:block; height:50%; }
+  .stage.layout-stacked .gameplay { top:50%; }
+  .stage.layout-stacked .webcam { top:0; }
+  .stage.layout-background .gameplay { display:block; }
+  .stage.layout-background .webcam { display:block; width:var(--webcam-size,46%); height:auto; aspect-ratio:16/9; left:var(--webcam-left,27%); top:var(--webcam-top,37%); border:2px solid #fff; border-radius:10px; box-shadow:0 5px 20px #0009; }
+  .stage.layout-background .webcam.circle { aspect-ratio:1; border-radius:50%; }
+  .stage-gradient { position:absolute; inset:0; pointer-events:none; background:linear-gradient(180deg,#0005,transparent 19%,transparent 68%,#0007); }
+  .stage-label { position:absolute; z-index:2; left:10px; top:10px; border-radius:6px; padding:4px 7px; color:#fff; background:#101116aa; font-size:.62rem; }
+  .preview-caption { position:absolute; z-index:3; left:7%; right:7%; bottom:21%; color:#fff; font-size:.84rem; font-weight:800; line-height:1.18; text-align:center; text-shadow:0 2px 6px #000; overflow-wrap:anywhere; }
+  .stage-empty { position:absolute; inset:0; display:grid; place-content:center; text-align:center; color:#858b9b; padding:22px; }
+  .stage-empty b { display:block; color:#e8e8ed; margin-bottom:5px; font-size:.84rem; }
+  .stage-empty span { font-size:.7rem; }
+  .preview-controls { display:flex; justify-content:space-between; align-items:center; margin-top:11px; color:var(--muted); font-size:.72rem; }
+  .preview-controls button { width:auto; padding:6px 9px; margin:0; font-size:.7rem; background:#272333; }
+  .field-label { display:flex; align-items:center; justify-content:space-between; color:#aab0c0; font-size:.75rem; margin:14px 0 6px; }
+  .field-label small { color:#767c8c; font-size:.67rem; text-transform:none; letter-spacing:0; }
+  .editor-grid input:not([type=file]),.editor-grid select,.editor-grid textarea { width:100%; background:#1e202a; border:1px solid #303341; border-radius:9px; color:#e8eaf0; padding:10px 11px; font:inherit; font-size:.79rem; }
+  .editor-grid input:focus,.editor-grid select:focus,.editor-grid textarea:focus { outline:2px solid #7658d4; outline-offset:0; }
+  .editor-grid textarea { min-height:70px; resize:vertical; }
+  .layout-options { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .layout-option { cursor:pointer; }
+  .editor-grid .layout-option input[type=radio] { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+  .layout-tile { display:flex; align-items:center; gap:9px; min-height:62px; padding:9px; border:1px solid #303341; border-radius:9px; background:#1e202a; }
+  .layout-option input:checked + .layout-tile { border-color:#8868e6; background:#272236; box-shadow:inset 0 0 0 1px #8868e655; }
+  .layout-icon { flex:none; width:28px; height:37px; border:1px solid #82739f; border-radius:4px; position:relative; background:linear-gradient(#b89557 0 49%,#40355d 50%); }
+  .layout-icon.inset:after { content:""; position:absolute; width:14px; height:20px; left:6px; top:8px; background:#9581c8; border:1px solid #fff; border-radius:2px; }
+  .layout-copy strong { display:block; font-size:.7rem; color:#e3e1e9; }
+  .layout-copy span { display:block; color:#9298a9; font-size:.62rem; line-height:1.3; margin-top:2px; }
+  .range-row { display:grid; grid-template-columns:1fr 88px; gap:10px; align-items:center; }
+  input[type=range] { accent-color:#9673fa; padding:0!important; }
+  .range-value { color:#ded9ed; text-align:right; font-size:.73rem; }
+  .youtube-preview { display:none; border:1px solid #303341; border-radius:9px; overflow:hidden; margin-top:9px; aspect-ratio:16/9; }
+  .youtube-preview iframe { width:100%; height:100%; border:0; }
+  .youtube-warning { color:#d5a96c; font-size:.67rem; line-height:1.45; margin:8px 0 0; }
+  .export-button { display:flex; justify-content:center; align-items:center; gap:9px; width:100%; margin-top:18px; padding:13px 15px; color:white; background:linear-gradient(100deg,#744de0,#915ee9); box-shadow:0 9px 24px #744de033; }
+  .export-button:hover:not(:disabled) { filter:brightness(1.09); }
+  .export-note { color:#808698; font-size:.67rem; text-align:center; margin:9px 0 0; }
+  .render-progress { height:4px; background:#282432; border-radius:99px; overflow:hidden; margin-top:12px; }
+  .render-progress span { display:block; width:32%; height:100%; background:#a88cff; border-radius:99px; animation:rendering 1.4s ease-in-out infinite; }
+  @keyframes rendering { from { transform:translateX(-110%); } to { transform:translateX(420%); } }
+  .export-result { display:none; margin-top:11px; padding:10px; border-radius:9px; font-size:.75rem; line-height:1.4; }
+  .export-result.error { display:block; color:#ffc0bd; background:#482626; }
+  .export-result.success { display:block; color:#baf1d4; background:#183629; }
+  .timeline { margin-top:17px; }
+  .timeline-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:11px; }
+  .timeline-head h2 { margin:0; font-size:.86rem; }
+  .timeline-head span { color:var(--muted); font-size:.7rem; }
+  .track { display:grid; grid-template-columns:84px 1fr; gap:9px; align-items:center; margin:7px 0; }
+  .track-label { color:#aeb3c1; font-size:.68rem; }
+  .track-bar { height:25px; display:flex; align-items:center; padding:0 8px; color:#dfd7f6; border:1px solid #514278; border-radius:6px; background:linear-gradient(100deg,#34294f,#514079); font-size:.65rem; overflow:hidden; white-space:nowrap; }
+  .track-bar.webcam-bar { color:#f1ddba; border-color:#766241; background:linear-gradient(100deg,#4c402e,#71603f); }
+  .timeline-hint { color:#858b9c; font-size:.67rem; margin:10px 0 0 93px; }
+  .below-grid { display:grid; grid-template-columns:1fr 1fr; gap:17px; margin-top:17px; }
+  .legacy details,.library details { background:#171922; border:1px solid var(--line); border-radius:14px; padding:13px 16px; }
+  .legacy summary,.library summary { cursor:pointer; color:#c5cada; font-size:.8rem; font-weight:600; }
+  .legacy .card,.library .card { margin:14px 0 0; }
+  .status { display:flex; align-items:center; gap:9px; font-size:.83rem; margin-bottom:12px; color:#c4c9d6; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); flex:none; }
+  .dot.on { background:var(--ok); animation:pulse 1.4s infinite; } .dot.fail { background:var(--err); }
+  @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.3 } }
+  pre.log { background:#0a0b0f; border:1px solid var(--line); border-radius:9px; padding:11px; max-height:220px; overflow:auto; font-size:.72rem; line-height:1.5; white-space:pre-wrap; word-break:break-word; margin:0; color:#cbd0dd; }
+  .vid { border-top:1px solid var(--line); padding:13px 0; } .vid:first-of-type { border-top:0; padding-top:4px; }
+  .vid h3 { margin:0 0 3px; font-size:.86rem; font-weight:600; word-break:break-all; } .vid .meta { color:var(--muted); font-size:.74rem; margin-bottom:8px; }
+  .vid video { width:100%; max-height:56vh; border-radius:9px; background:#000; display:block; }
+  .acts { display:flex; gap:8px; margin-top:8px; } .acts a,.acts button { flex:1; margin:0; padding:9px; font-size:.78rem; text-align:center; text-decoration:none; border-radius:8px; font-weight:600; }
+  .acts a { background:var(--panel-2); color:var(--text); border:1px solid var(--line); } .acts button { background:transparent; border:1px solid var(--line); color:var(--muted); }
+  .empty { color:var(--muted); font-size:.82rem; text-align:center; padding:18px 0; }
+  .top { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; } .top a { color:var(--muted); font-size:.8rem; text-decoration:none; }
+  @media(max-width:980px) { .editor-grid { grid-template-columns:minmax(230px,1fr) minmax(230px,.9fr); } .settings-panel { grid-column:1/-1; }   .settings-fields { display:grid; grid-template-columns:1fr 1fr; column-gap:15px; } .settings-fields .full { grid-column:1/-1; } .layout-options { grid-column:1/-1; } }
+  @media(max-width:650px) { .wrap { padding:14px 12px 40px; } .studio-header { margin-bottom:16px; } .editor-grid { grid-template-columns:1fr; gap:12px; } .preview-panel { grid-row:1; } .settings-panel { grid-column:auto; } .settings-fields { display:block; } .stage { width:min(70vw,258px); } .below-grid { grid-template-columns:1fr; gap:11px; } .saved-pill { display:none; } .panel { padding:14px; } }
 </style>
 
-<div class="top">
-  <div>
-    <h1>🎬 AutoShorts AI</h1>
-    <p class="sub">Generate a short, then download it to your phone.</p>
+<header class="studio-header">
+  <div class="brand">
+    <div class="brand-mark">▶</div>
+    <div><h1>Shorts Studio</h1><p>Shape your next 9:16 story</p></div>
   </div>
-  {% if protected %}<a href="{{ url_for('logout') }}">Sign out</a>{% endif %}
-</div>
+  <div class="header-actions">
+    <span class="saved-pill">1080 × 1920 · MP4</span>
+    {% if protected %}<a href="{{ url_for('logout') }}">Sign out</a>{% endif %}
+  </div>
+</header>
 
-<form class="card" id="form">
-  <label for="topic">Topic <span style="text-transform:none">— leave empty to let the AI pick</span></label>
-  <input id="topic" name="topic" placeholder="e.g. Why the Sahara was once green" autocomplete="off">
+<form id="editorForm" enctype="multipart/form-data">
+  <div class="editor-grid">
+    <section class="panel source-panel">
+      <h2 class="panel-title"><span class="step">01</span> Add your footage</h2>
+      <p class="panel-hint">Use clips you own or have permission to edit.</p>
 
-  <label for="voice">Voice</label>
-  <select id="voice" name="voice">
-    {% for value, label in voices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-  </select>
+      <div class="source-card" id="gameplayCard">
+        <div class="source-top"><span class="source-name">Background gameplay</span><span class="source-tag">LAYER 01</span></div>
+        <p>Upload gameplay, b-roll, or a background clip.</p>
+        <label class="file-button" for="gameplayFile">＋ Choose video</label>
+        <input class="file-input" id="gameplayFile" name="gameplay" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.m4v,.webm,.mkv,.avi">
+        <span class="file-status" id="gameplayStatus">MP4, MOV, WebM, MKV or AVI</span>
+      </div>
 
-  <label for="runs">How many videos</label>
-  <input id="runs" name="runs" type="number" min="1" max="10" value="1" inputmode="numeric">
+      <div class="source-card" id="webcamCard">
+        <div class="source-top"><span class="source-name">Webcam / foreground</span><span class="source-tag">LAYER 02</span></div>
+        <p>Record a take here or add a pre-recorded clip.</p>
+        <label class="file-button" for="webcamFile">＋ Choose video</label>
+        <input class="file-input" id="webcamFile" name="webcam" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.m4v,.webm,.mkv,.avi">
+        <span class="file-status" id="webcamStatus">MP4, MOV, WebM, MKV or AVI</span>
+        <div class="record-controls"><button type="button" id="recordWebcam">● Record webcam</button><button type="button" id="stopWebcam" disabled>■ Stop</button></div>
+      </div>
 
-  <button type="submit" id="go">Generate</button>
-  <div class="err" id="formError" hidden></div>
+      <div class="privacy-note"><span>ⓘ</span><span><strong>Uploads are temporary.</strong> Source files are removed after export; only the finished Short stays in your library.</span></div>
+
+      <div class="field-label"><label for="musicFile">Background music <small>optional</small></label></div>
+      <label class="file-button" for="musicFile">♫ Choose audio</label>
+      <input class="file-input" id="musicFile" name="music" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/aac,audio/ogg,.mp3,.wav,.m4a,.aac,.ogg">
+      <span class="file-status" id="musicStatus">MP3, WAV, M4A, AAC or OGG</span>
+
+      <div class="field-label"><label for="youtubeUrl">YouTube source URL <small>optional preview</small></label></div>
+      <input id="youtubeUrl" name="youtube_url" type="url" placeholder="https://youtube.com/watch?v=…">
+      <div class="youtube-preview" id="youtubePreview"><iframe id="youtubeFrame" title="YouTube source preview" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>
+      <p class="youtube-warning">Preview only: this editor cannot download YouTube videos. Use a copy only when you have reuse rights and platform permission. Automatic speech transcription is not included; add captions manually.</p>
+    </section>
+
+    <section class="panel preview-panel">
+      <h2 class="panel-title"><span class="step">03</span> Vertical canvas</h2>
+      <p class="panel-hint">Live layout preview · 9:16 portrait</p>
+      <div class="stage-wrap">
+        <div class="stage layout-stacked" id="stage">
+          <video class="gameplay" id="gameplayPreview" muted playsinline></video>
+          <video class="webcam" id="webcamPreview" muted playsinline></video>
+          <div class="stage-empty" id="stageEmpty"><div><b>Your Short starts here</b><span>Add both clips to preview the composition</span></div></div>
+          <div class="stage-gradient"></div>
+          <div class="stage-label">SHORTS PREVIEW</div>
+          <div class="preview-caption" id="previewCaption"></div>
+        </div>
+      </div>
+      <div class="preview-controls"><span id="previewState">Waiting for footage</span><button type="button" id="previewPlay" disabled>▶ Preview clips</button></div>
+      <div class="timeline">
+          <div class="timeline-head"><h2>Timeline</h2><span id="timelineDuration">00:30 total</span></div>
+          <div class="track"><span class="track-label">Webcam</span><div class="track-bar webcam-bar" id="webcamTrack">Add a webcam clip</div></div>
+          <div class="track"><span class="track-label">Gameplay</span><div class="track-bar" id="gameplayTrack">Add a gameplay clip</div></div>
+        <p class="timeline-hint">Both layers use the same trim range and output duration.</p>
+      </div>
+    </section>
+
+    <section class="panel settings-panel">
+      <h2 class="panel-title"><span class="step">02</span> Shape the Short</h2>
+      <p class="panel-hint">Tune the composition, pacing, and on-screen text.</p>
+      <div class="settings-fields">
+        <div class="full">
+          <div class="field-label">Scene layout</div>
+          <div class="layout-options">
+            <label class="layout-option">
+              <input type="radio" name="layout" value="stacked" checked>
+              <span class="layout-tile"><i class="layout-icon"></i><span class="layout-copy"><strong>Top / bottom</strong><span>Two equal panels</span></span></span>
+            </label>
+            <label class="layout-option">
+              <input type="radio" name="layout" value="gameplay_background">
+              <span class="layout-tile"><i class="layout-icon inset"></i><span class="layout-copy"><strong>Picture in picture</strong><span>Webcam over gameplay</span></span></span>
+            </label>
+          </div>
+        </div>
+        <div>
+          <div class="field-label"><label for="trimStart">Trim start <small>both clips</small></label></div>
+          <div class="range-row"><input id="trimStart" name="start" type="range" min="0" max="120" value="0" step="0.5"><span class="range-value" id="trimStartValue">0.0 sec</span></div>
+        </div>
+        <div>
+          <div class="field-label"><label for="duration">Short duration</label></div>
+          <div class="range-row"><input id="duration" name="duration" type="range" min="5" max="180" value="30" step="1"><span class="range-value" id="durationValue">30 sec</span></div>
+        </div>
+        <div>
+          <div class="field-label"><label for="audioSource">Audio track</label></div>
+          <select id="audioSource" name="audio_source"><option value="gameplay">Gameplay audio</option><option value="webcam">Webcam audio</option><option value="mute">Muted</option></select>
+        </div>
+        <div>
+          <div class="field-label"><label for="fps">Export frame rate</label></div>
+          <select id="fps" name="fps"><option value="30">30 FPS · recommended</option><option value="60">60 FPS · smoother action</option></select>
+        </div>
+        <div>
+          <div class="field-label"><label for="speed">Playback speed</label></div>
+          <select id="speed" name="speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1× · normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+        </div>
+        <div>
+          <div class="field-label"><label for="webcamSize">Webcam size <small>picture-in-picture</small></label></div>
+          <div class="range-row"><input id="webcamSize" name="webcam_size" type="range" min="20" max="70" value="42"><span class="range-value" id="webcamSizeValue">42%</span></div>
+        </div>
+        <div>
+          <div class="field-label"><label for="webcamShape">Webcam frame</label></div>
+          <select id="webcamShape" name="webcam_shape"><option value="rectangle">Rounded rectangle</option><option value="circle">Circle</option></select>
+        </div>
+        <div>
+          <div class="field-label"><label for="webcamX">Webcam horizontal position</label></div>
+          <div class="range-row"><input id="webcamX" name="webcam_x" type="range" min="0" max="100" value="50"><span class="range-value" id="webcamXValue">Center</span></div>
+        </div>
+        <div>
+          <div class="field-label"><label for="webcamY">Webcam vertical position</label></div>
+          <div class="range-row"><input id="webcamY" name="webcam_y" type="range" min="0" max="100" value="50"><span class="range-value" id="webcamYValue">Center</span></div>
+        </div>
+        <div>
+          <div class="field-label"><label for="gameplayZoom">Gameplay zoom</label></div>
+          <div class="range-row"><input id="gameplayZoom" name="gameplay_zoom" type="range" min="1" max="2" value="1" step="0.05"><span class="range-value" id="gameplayZoomValue">1.00×</span></div>
+        </div>
+        <div>
+          <div class="field-label"><label for="cropX">Crop horizontal</label></div>
+          <div class="range-row"><input id="cropX" name="crop_x" type="range" min="0" max="100" value="50"><span class="range-value" id="cropXValue">Center</span></div>
+        </div>
+        <div>
+          <div class="field-label"><label for="cropY">Crop vertical</label></div>
+          <div class="range-row"><input id="cropY" name="crop_y" type="range" min="0" max="100" value="50"><span class="range-value" id="cropYValue">Center</span></div>
+        </div>
+        <div>
+          <div class="field-label"><label for="gameplayVolume">Gameplay volume</label></div>
+          <div class="range-row"><input id="gameplayVolume" name="gameplay_volume" type="range" min="0" max="200" value="100"><span class="range-value" id="gameplayVolumeValue">100%</span></div>
+        </div>
+        <div>
+          <div class="field-label"><label for="webcamVolume">Webcam volume</label></div>
+          <div class="range-row"><input id="webcamVolume" name="webcam_volume" type="range" min="0" max="200" value="100"><span class="range-value" id="webcamVolumeValue">100%</span></div>
+        </div>
+        <div>
+          <div class="field-label"><label for="musicVolume">Music volume</label></div>
+          <div class="range-row"><input id="musicVolume" name="music_volume" type="range" min="0" max="100" value="20"><span class="range-value" id="musicVolumeValue">20%</span></div>
+        </div>
+        <div class="full">
+          <div class="field-label"><label for="caption">Caption overlay <small>optional · 160 characters</small></label></div>
+          <textarea id="caption" name="caption" maxlength="160" placeholder="Add a hook or a punchy caption…"></textarea>
+        </div>
+      </div>
+      <button class="export-button" id="exportButton" type="submit"><span>✦</span> Export Short</button>
+      <p class="export-note">1080 × 1920 · H.264 MP4 · Source clips are not retained</p>
+      <div class="render-progress" id="renderProgress" hidden><span></span></div>
+      <div class="export-result" id="exportResult" role="status"></div>
+    </section>
+  </div>
 </form>
 
-<div class="card">
-  <div class="status">
-    <span class="dot" id="dot"></span>
-    <span id="statusText">Idle</span>
-  </div>
-  <pre class="log" id="log">No run yet.</pre>
-  <button class="ghost" id="stop" hidden>Stop run</button>
-</div>
-
-<div class="card">
-  <h2 style="font-size:.95rem;margin:0 0 10px">Videos</h2>
-  <div id="videos"></div>
+<div class="below-grid">
+  <section class="legacy">
+    <details>
+      <summary>AI video generation · topic &amp; voice workflow</summary>
+      <form class="card" id="form">
+        <label for="topic">Topic <span style="text-transform:none">— leave empty to let the AI pick</span></label>
+        <input id="topic" name="topic" placeholder="e.g. Why the Sahara was once green" autocomplete="off">
+        <label for="voice">Voice</label>
+        <select id="voice" name="voice">{% for value, label in voices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+        <label for="runs">How many videos</label>
+        <input id="runs" name="runs" type="number" min="1" max="10" value="1" inputmode="numeric">
+        <button type="submit" id="go">Generate</button>
+        <div class="err" id="formError" hidden></div>
+      </form>
+      <div class="card">
+        <div class="status"><span class="dot" id="dot"></span><span id="statusText">Idle</span></div>
+        <pre class="log" id="log">No run yet.</pre>
+        <button class="ghost" id="stop" hidden>Stop run</button>
+      </div>
+    </details>
+  </section>
+  <section class="library">
+    <details>
+      <summary>Finished videos · <span id="libraryCount">{{ videos|length }}</span> in your library</summary>
+      <div class="card"><div id="videos"></div></div>
+    </details>
+  </section>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
-let autoScroll = true;
+const objectUrls = { gameplay: null, webcam: null };
+let playing = false;
+let webcamStream = null;
+let webcamRecorder = null;
 
-$('log').addEventListener('scroll', () => {
-  const el = $('log');
-  autoScroll = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+function setVideoPreview(kind, inputId, statusId, cardId, previewId, trackId) {
+  const file = $(inputId).files[0];
+  if (!file) return;
+  if (objectUrls[kind]) URL.revokeObjectURL(objectUrls[kind]);
+  objectUrls[kind] = URL.createObjectURL(file);
+  $(previewId).src = objectUrls[kind];
+  $(statusId).textContent = file.name;
+  $(cardId).classList.add('ready');
+  $(trackId).textContent = file.name;
+  refreshStage();
+}
+
+function refreshStage() {
+  const hasBoth = Boolean(objectUrls.gameplay && (objectUrls.webcam || webcamStream));
+  $('stageEmpty').style.display = hasBoth ? 'none' : 'grid';
+  $('previewPlay').disabled = !hasBoth;
+  $('previewState').textContent = hasBoth ? 'Ready to preview' : 'Waiting for footage';
+  $('durationValue').textContent = $('duration').value + ' sec';
+  $('trimStartValue').textContent = Number($('trimStart').value).toFixed(1) + ' sec';
+  $('timelineDuration').textContent = '00:' + String($('duration').value).padStart(2, '0') + ' total';
+  $('previewCaption').textContent = $('caption').value;
+  $('webcamSizeValue').textContent = $('webcamSize').value + '%';
+  $('webcamXValue').textContent = positionLabel($('webcamX').value);
+  $('webcamYValue').textContent = positionLabel($('webcamY').value);
+  $('gameplayZoomValue').textContent = Number($('gameplayZoom').value).toFixed(2) + '×';
+  $('cropXValue').textContent = positionLabel($('cropX').value);
+  $('cropYValue').textContent = positionLabel($('cropY').value);
+  $('gameplayVolumeValue').textContent = $('gameplayVolume').value + '%';
+  $('webcamVolumeValue').textContent = $('webcamVolume').value + '%';
+  $('musicVolumeValue').textContent = $('musicVolume').value + '%';
+  $('stage').style.setProperty('--webcam-size', $('webcamSize').value + '%');
+  $('stage').style.setProperty('--webcam-left', Number($('webcamX').value) * (1 - Number($('webcamSize').value) / 100) + '%');
+  $('stage').style.setProperty('--webcam-top', Number($('webcamY').value) * (1 - Number($('webcamSize').value) * 0.3164 / 100) + '%');
+  $('webcamPreview').classList.toggle('circle', $('webcamShape').value === 'circle');
+  $('gameplayPreview').style.objectPosition = $('cropX').value + '% ' + $('cropY').value + '%';
+}
+
+function positionLabel(value) { return Number(value) === 50 ? 'Center' : value + '%'; }
+
+$('gameplayFile').addEventListener('change', () => setVideoPreview('gameplay','gameplayFile','gameplayStatus','gameplayCard','gameplayPreview','gameplayTrack'));
+$('webcamFile').addEventListener('change', () => setVideoPreview('webcam','webcamFile','webcamStatus','webcamCard','webcamPreview','webcamTrack'));
+$('musicFile').addEventListener('change', () => { $('musicStatus').textContent = $('musicFile').files[0]?.name || 'MP3, WAV, M4A, AAC or OGG'; });
+$('duration').addEventListener('input', refreshStage);
+$('trimStart').addEventListener('input', refreshStage);
+$('caption').addEventListener('input', refreshStage);
+['webcamSize','webcamX','webcamY','webcamShape','gameplayZoom','cropX','cropY','gameplayVolume','webcamVolume','musicVolume'].forEach(id => $(id).addEventListener('input', refreshStage));
+$('webcamShape').addEventListener('change', refreshStage);
+document.querySelectorAll('input[name="layout"]').forEach(input => input.addEventListener('change', () => {
+  $('stage').className = 'stage ' + (input.value === 'stacked' ? 'layout-stacked' : 'layout-background');
+  refreshStage();
+}));
+
+$('recordWebcam').addEventListener('click', async () => {
+  try {
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Webcam recording is not supported in this browser.');
+    webcamStream = await navigator.mediaDevices.getUserMedia({ video:true, audio:true });
+    const type = ['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+    webcamRecorder = new MediaRecorder(webcamStream, type ? { mimeType:type } : undefined);
+    const chunks = [];
+    $('webcamPreview').srcObject = webcamStream;
+    $('webcamPreview').play();
+    webcamRecorder.addEventListener('dataavailable', event => { if (event.data.size) chunks.push(event.data); });
+    webcamRecorder.addEventListener('stop', () => {
+      const blob = new Blob(chunks, { type:webcamRecorder.mimeType || 'video/webm' });
+      const file = new File([blob], 'webcam-recording.webm', { type:blob.type });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      $('webcamFile').files = transfer.files;
+      webcamStream.getTracks().forEach(track => track.stop());
+      webcamStream = null;
+      $('webcamPreview').srcObject = null;
+      setVideoPreview('webcam','webcamFile','webcamStatus','webcamCard','webcamPreview','webcamTrack');
+      $('recordWebcam').disabled = false;
+      $('recordWebcam').classList.remove('recording');
+      $('recordWebcam').textContent = '● Record again';
+      $('stopWebcam').disabled = true;
+      $('previewState').textContent = 'Recording saved · ready to edit';
+    }, { once:true });
+    webcamRecorder.start(250);
+    $('recordWebcam').disabled = true;
+    $('recordWebcam').classList.add('recording');
+    $('recordWebcam').textContent = '● Recording…';
+    $('stopWebcam').disabled = false;
+    $('previewState').textContent = 'Recording from webcam';
+    refreshStage();
+  } catch (error) {
+    $('exportResult').className = 'export-result error';
+    $('exportResult').textContent = error.message || 'Could not access the webcam. Allow camera access and try again.';
+    webcamStream?.getTracks().forEach(track => track.stop());
+    webcamStream = null;
+  }
+});
+$('stopWebcam').addEventListener('click', () => {
+  if (webcamRecorder && webcamRecorder.state !== 'inactive') webcamRecorder.stop();
 });
 
-function renderVideos(videos) {
-  if (!videos.length) {
-    $('videos').innerHTML = '<div class="empty">Nothing generated yet.</div>';
+$('previewPlay').addEventListener('click', async () => {
+  const videos = [$('gameplayPreview'), $('webcamPreview')];
+  if (!playing) {
+    const start = Number($('trimStart').value);
+    for (const video of videos) {
+      if (video.srcObject) continue;
+      video.currentTime = start;
+      video.playbackRate = Number($('speed').value);
+      video.play();
+    }
+    playing = true;
+    $('previewPlay').textContent = 'Ⅱ Pause preview';
+    $('previewState').textContent = 'Previewing uploaded clips';
+  } else {
+    for (const video of videos) video.pause();
+    playing = false;
+    $('previewPlay').textContent = '▶ Preview clips';
+    $('previewState').textContent = 'Preview paused';
+  }
+});
+
+$('youtubeUrl').addEventListener('change', () => {
+  const value = $('youtubeUrl').value.trim();
+  if (!value) { $('youtubePreview').style.display = 'none'; return; }
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    let id = '';
+    if (['youtu.be','www.youtu.be'].includes(host)) id = url.pathname.slice(1).split('/')[0];
+    if (['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(host)) {
+      id = url.searchParams.get('v') || url.pathname.match(/^\/(?:embed|shorts|live)\/([^/]+)/)?.[1] || '';
+    }
+    if (!/^[\w-]{11}$/.test(id)) throw new Error('invalid');
+    $('youtubeFrame').src = 'https://www.youtube-nocookie.com/embed/' + id;
+    $('youtubePreview').style.display = 'block';
+  } catch (error) {
+    $('youtubePreview').style.display = 'none';
+    $('exportResult').className = 'export-result error';
+    $('exportResult').textContent = 'Enter a valid YouTube video URL for the preview.';
+  }
+});
+
+$('editorForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const result = $('exportResult');
+  result.className = 'export-result';
+  result.textContent = '';
+  if (!$('gameplayFile').files.length || !$('webcamFile').files.length) {
+    result.className = 'export-result error';
+    result.textContent = 'Choose both a gameplay clip and a webcam clip before exporting.';
     return;
   }
-  $('videos').innerHTML = videos.map(v => `
-    <div class="vid">
-      <h3>${v.name}</h3>
-      <div class="meta">${v.created} · ${v.size_mb} MB</div>
-      <video controls preload="none" playsinline src="/videos/${encodeURIComponent(v.name)}"></video>
-      <div class="acts">
-        <a href="/download/${encodeURIComponent(v.name)}">Download</a>
-        <button onclick="del('${v.name.replace(/'/g, "\\'")}')">Delete</button>
-      </div>
-    </div>`).join('');
-}
+  const button = $('exportButton');
+  button.disabled = true;
+  $('renderProgress').hidden = false;
+  button.innerHTML = '<span>◌</span> Rendering your Short…';
+  try {
+    const response = await fetch('/editor/export', { method:'POST', body:new FormData($('editorForm')) });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Export failed.');
+    result.className = 'export-result success';
+    result.innerHTML = 'Your Short is ready. <a style="color:inherit;font-weight:700" href="' + data.url + '" download>Download MP4</a>';
+    poll();
+  } catch (error) {
+    result.className = 'export-result error';
+    result.textContent = error.message || 'Could not export this Short.';
+  } finally {
+    button.disabled = false;
+    $('renderProgress').hidden = true;
+    button.innerHTML = '<span>✦</span> Export Short';
+  }
+});
 
+let autoScroll = true;
+$('log').addEventListener('scroll', () => { const el=$('log'); autoScroll=el.scrollHeight-el.scrollTop-el.clientHeight<40; });
+function renderVideos(videos) {
+  $('libraryCount').textContent = videos.length;
+  if (!videos.length) { $('videos').innerHTML = '<div class="empty">Nothing generated yet.</div>'; return; }
+  $('videos').innerHTML = videos.map(v => `
+    <div class="vid"><h3>${v.name}</h3><div class="meta">${v.created} · ${v.size_mb} MB</div>
+    <video controls preload="none" playsinline src="/videos/${encodeURIComponent(v.name)}"></video>
+    <div class="acts"><a href="/download/${encodeURIComponent(v.name)}">Download</a><button onclick="del('${v.name.replace(/'/g, "\\'")}')">Delete</button></div></div>`).join('');
+}
 async function del(name) {
   if (!confirm('Delete ' + name + '?')) return;
-  await fetch('/delete/' + encodeURIComponent(name), { method: 'POST' });
+  await fetch('/delete/' + encodeURIComponent(name), { method:'POST' });
   poll();
 }
-
 async function poll() {
   let data;
-  try {
-    data = await (await fetch('/api/status')).json();
-  } catch (e) {
-    return; // transient; the next tick retries
-  }
-
-  const running = data.running;
-  $('dot').className = 'dot' + (running ? ' on' : (data.returncode ? ' fail' : ''));
-  $('go').disabled = running;
-  $('go').textContent = running ? 'Running…' : 'Generate';
-  $('stop').hidden = !running;
-
-  if (running) {
-    $('statusText').textContent = `Running — ${data.command || ''} (since ${data.started_at})`;
-  } else if (data.returncode === 0) {
-    $('statusText').textContent = 'Finished';
-  } else if (data.returncode !== null) {
-    $('statusText').textContent = `Failed (exit ${data.returncode})`;
-  } else {
-    $('statusText').textContent = 'Idle';
-  }
-
-  if (data.lines.length) {
-    $('log').textContent = data.lines.join('\n');
-    if (autoScroll) $('log').scrollTop = $('log').scrollHeight;
-  }
-
+  try { data = await (await fetch('/api/status')).json(); } catch (error) { return; }
+  const running=data.running;
+  $('dot').className='dot'+(running?' on':(data.returncode?' fail':''));
+  $('go').disabled=running;
+  $('go').textContent=running?'Running…':'Generate';
+  $('stop').hidden=!running;
+  if (running) $('statusText').textContent=`Running — ${data.command||''} (since ${data.started_at})`;
+  else if (data.returncode===0) $('statusText').textContent='Finished';
+  else if (data.returncode!==null) $('statusText').textContent=`Failed (exit ${data.returncode})`;
+  else $('statusText').textContent='Idle';
+  if (data.lines.length) { $('log').textContent=data.lines.join('\n'); if(autoScroll)$('log').scrollTop=$('log').scrollHeight; }
   renderVideos(data.videos);
 }
-
-$('form').addEventListener('submit', async e => {
-  e.preventDefault();
-  $('formError').hidden = true;
-  $('go').disabled = true;
-  const res = await fetch('/generate', { method: 'POST', body: new FormData($('form')) });
-  const body = await res.json();
-  if (!body.ok) {
-    $('formError').textContent = body.error || 'Could not start.';
-    $('formError').hidden = false;
-    $('go').disabled = false;
-  }
+$('form').addEventListener('submit', async event => {
+  event.preventDefault(); $('formError').hidden=true; $('go').disabled=true;
+  const response=await fetch('/generate',{method:'POST',body:new FormData($('form'))});
+  const body=await response.json();
+  if(!body.ok){$('formError').textContent=body.error||'Could not start.';$('formError').hidden=false;$('go').disabled=false;}
   poll();
 });
-
-$('stop').addEventListener('click', async () => {
-  await fetch('/stop', { method: 'POST' });
-  poll();
-});
-
+$('stop').addEventListener('click',async()=>{await fetch('/stop',{method:'POST'});poll();});
+refreshStage();
 poll();
-setInterval(poll, 2000);
+setInterval(poll,2000);
 </script>
 {% endblock %}
