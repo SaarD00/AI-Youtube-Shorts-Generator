@@ -15,29 +15,8 @@ import json
 import time
 import argparse
 
-from modules.uploader import authenticate, upload_video
+from modules.publisher import YouTubeUploader, load_history, load_sidecar, uploaded_filenames, HISTORY_FILE
 from modules.metadata_generator import generate_metadata_batch, load_metadata
-
-
-# Arquivo para rastrear vídeos já enviados (evita duplicatas)
-HISTORY_FILENAME = "upload_history.json"
-
-
-def _load_history(history_file):
-    """Carrega o histórico de uploads anteriores."""
-    if os.path.exists(history_file):
-        try:
-            with open(history_file, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except (json.JSONDecodeError, IOError):
-            return []
-    return []
-
-
-def _save_history(history_file, history):
-    """Salva o histórico de uploads atualizado."""
-    with open(history_file, 'w', encoding='utf-8') as f:
-        json.dump(history, f, ensure_ascii=False, indent=4)
 
 
 def _find_videos(video_dir):
@@ -47,8 +26,11 @@ def _find_videos(video_dir):
     return sorted([f for f in os.listdir(video_dir) if f.lower().endswith('.mp4')])
 
 
-def _get_default_metadata(filename):
-    """Gera metadados padrão caso não sejam fornecidos."""
+def _get_default_metadata(filename, video_dir="assets/final"):
+    """Metadados salvos pelo main.py (sidecar) ou, se não houver, metadados padrão."""
+    sidecar = load_sidecar(os.path.join(video_dir, filename))
+    if sidecar and sidecar.get("metadata", {}).get("title"):
+        return dict(sidecar["metadata"], filename=filename)
     name = os.path.splitext(filename)[0].replace("_", " ").replace("-", " ")
     return {
         "filename": filename,
@@ -159,7 +141,7 @@ def main():
     print()
 
     # 2. Gerenciar histórico de uploads
-    history_file = os.path.join(video_dir, HISTORY_FILENAME)
+    history_file = HISTORY_FILE
 
     if args.reset_history:
         if os.path.exists(history_file):
@@ -168,9 +150,7 @@ def main():
         else:
             print("ℹ️  Nenhum histórico para limpar.")
 
-    history = _load_history(history_file)
-    uploaded_files = [entry.get('filename', entry) if isinstance(entry, dict) else entry
-                      for entry in history]
+    uploaded_files = uploaded_filenames()
 
     videos_to_process = [v for v in all_videos if v not in uploaded_files]
 
@@ -206,8 +186,8 @@ def main():
             return 0
     else:
         # Metadados padrão
-        print("ℹ️  Usando metadados padrão (use --generate-meta para IA).")
-        metadata_list = [_get_default_metadata(v) for v in videos_to_process]
+        print("ℹ️  Usando metadados salvos na geração (ou padrão; use --generate-meta para IA).")
+        metadata_list = [_get_default_metadata(v, video_dir) for v in videos_to_process]
 
     # 4. Mostrar resumo
     print()
@@ -220,7 +200,7 @@ def main():
     print()
 
     for v in videos_to_process:
-        meta = _find_meta_for_video(metadata_list, v) or _get_default_metadata(v)
+        meta = _find_meta_for_video(metadata_list, v) or _get_default_metadata(v, video_dir)
         print(f"  🎬 {v}")
         print(f"     📝 {meta.get('title', 'Sem título')}")
         tags_preview = ', '.join(meta.get('tags', [])[:5])
@@ -239,9 +219,10 @@ def main():
 
     # 6. Autenticar com YouTube
     print("\n🔐 Autenticando com a API do YouTube...")
-    youtube = authenticate()
-    if not youtube:
-        print("❌ Falha na autenticação. Saindo.")
+    try:
+        uploader = YouTubeUploader()
+    except RuntimeError as e:
+        print(f"❌ {e}")
         return 1
 
     # 7. Confirmação
@@ -260,43 +241,23 @@ def main():
 
     for i, video in enumerate(videos_to_process, 1):
         video_path = os.path.join(video_dir, video)
-        meta = _find_meta_for_video(metadata_list, video) or _get_default_metadata(video)
+        meta = _find_meta_for_video(metadata_list, video) or _get_default_metadata(video, video_dir)
 
         print(f"{'═' * 60}")
         print(f"  📤 UPLOAD {i}/{len(videos_to_process)}: {video}")
         print(f"{'═' * 60}")
 
-        lang_code = meta.get('language') or 'pt-BR'
-        try:
-            response = upload_video(
-                youtube=youtube,
-                video_path=video_path,
-                title=meta.get('title'),
-                description=meta.get('description'),
-                tags=meta.get('tags', []),
-                privacy=args.privacy,
-                default_language=lang_code,
-                default_audio_language=lang_code
-            )
-
-            if response:
-                success_count += 1
-
-                # Salva no histórico imediatamente (em caso de crash)
-                history_entry = {
-                    "filename": video,
-                    "video_id": response.get('id'),
-                    "title": meta.get('title'),
-                    "url": f"https://youtu.be/{response.get('id')}",
-                    "uploaded_at": time.strftime("%Y-%m-%d %H:%M:%S")
-                }
-                history.append(history_entry)
-                _save_history(history_file, history)
-            else:
-                failed.append(video)
-
-        except Exception as e:
-            print(f"   ❌ Falha ao enviar {video}: {e}")
+        result = uploader.upload(
+            video_path,
+            title=meta.get('title'),
+            description=meta.get('description', ''),
+            tags=meta.get('tags', []),
+            privacy_status=args.privacy,
+            language=meta.get('language') or 'pt-BR',
+        )
+        if result:
+            success_count += 1
+        else:
             failed.append(video)
 
         # Delay entre uploads (exceto no último)
@@ -322,7 +283,7 @@ def main():
             print(f"     • {f_name}")
 
     # Mostra links dos vídeos enviados
-    recent = [e for e in history if isinstance(e, dict) and e.get('url')]
+    recent = [e for e in load_history() if isinstance(e, dict) and e.get('url')]
     if recent:
         print()
         print("  🔗 Links dos vídeos enviados:")

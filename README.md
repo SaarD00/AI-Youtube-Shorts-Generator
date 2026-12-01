@@ -9,42 +9,51 @@
 
 ## ✨ Key Features
 
-- **🧠 Intelligent Scriptwriting:** Uses **Google Gemini 2.0 Flash** to write engaging, "Edutainment" style scripts (Vox/Kurzgesagt style) with strict storytelling structures (Hook → Context → Mechanism → Twist).
-- **🗣️ Voiceovers:** Generates narration with `edge-tts`.
-- **🎞️ Dual-Visual System:** Automatically searches and downloads **two distinct stock videos** per scene from **Pexels**, creating a dynamic "A/B Split" visual style to maximize viewer retention.
-- **✂️ Advanced FFmpeg Editing:**
-- **Smart Trimming:** Syncs video perfectly to audio duration.
-- **A/B Splitting:** Cuts every scene in half, switching visuals mid-sentence.
-- **Pro Transitions:** Randomly applies `xfade` (fade, slide, wipes) between scenes.
-- **Silence Removal:** Automatically trims dead air from AI voice generation.
-
-- **🤖 Random Avatar Injection:** Automatically inserts a custom "Avatar/Mascot" video into a random middle scene to build channel brand identity.
-- **🪟 Windows Ready:** Includes specific FFmpeg flags (`yuv420p`, `faststart`) to prevent corruption errors (`0x80004005`) on Windows Media Player.
+- **📈 Real trends, not guesses:** Pulls today's rising searches from Google Trends, top stories from Google News and (optionally) YouTube's trending chart, then has Gemini pick the trend with the best explainer angle for your niche — skipping crime, politics and tragedies. Topics are never repeated within 60 days.
+- **🔎 Fact-checked scripts:** Researches the chosen topic with Gemini's Google Search grounding, so a video about this week's news states real numbers and dates.
+- **🪝 Hooks that stop the scroll:** Gemini writes 5 hooks and uses the strongest, shows it as a big on-screen title for the first seconds, and ends the script on a line that loops back into the opening.
+- **💬 Word-by-word captions:** Burned-in captions in 2-3 word chunks with the spoken word highlighted, timed from the TTS word boundaries. Most Shorts are watched muted.
+- **🎵 Music and sound design:** Background music picked by mood from `assets/music`, ducked under the voice, plus a whoosh on every transition.
+- **🗣️ Voiceovers:** Generates narration with `edge-tts` (Portuguese or English).
+- **🎞️ Dual-Visual System:** Downloads **two distinct stock videos** per scene from **Pexels** (with **Pixabay** as fallback), never the same clip twice in one video.
+- **✂️ FFmpeg Editing:** Syncs video to audio, cuts every scene in half (A/B split), and randomly applies `xfade` transitions between scenes.
+- **📊 Learns from your channel:** Reads each upload's views and retention from YouTube Analytics and tells the topic picker which kinds of videos held viewers.
+- **🤖 Random Avatar Injection:** Inserts your "Avatar/Mascot" video into random middle scenes to build channel identity.
+- **🪟 Windows Ready:** Uses `yuv420p` and `faststart` so the files play everywhere.
 
 ---
 
 ## 📂 Project Structure
 
 ```text
-Automated-YT-Shorts-AI/
+AutoShorts-AI/
 │
-├── assets/                  # Stores all media files
-│   ├── audio_clips/         # Generated voiceovers (.wav)
-│   ├── video_clips/         # Downloaded stock footage (.mp4)
-│   ├── temp/                # Intermediate processing files
-│   ├── final/               # 🏆 The Final Output Video lives here
-│   └── avatar/              # ⚠️ PUT YOUR AVATAR VIDEO HERE
-│       └── avatars.mp4
+├── assets/
+│   ├── final/               # 🏆 Finished videos + a .json of metadata per video
+│   ├── avatar/avatars.mp4   # ⚠️ Your avatar clip
+│   ├── music/               # Optional: background tracks, or music/<mood>/ subfolders
+│   ├── sfx/                 # Optional: your own transition sounds (else one is synthesized)
+│   ├── fonts/               # Optional: caption fonts (.ttf), used with CAPTION_FONT
+│   ├── topic_history.json   # Topics already covered (auto)
+│   └── performance.json     # Channel stats per video (auto)
 │
-├── modules/                 # Core Logic Modules
-│   ├── brain.py             # AI Scriptwriter (Gemini)
-│   ├── audio.py             # Voice generator (edge-tts)
-│   ├── asset_manager.py     # Pexels Downloader (Dual-Visual logic)
-│   └── composer.py          # FFmpeg Video Editor (Stitching & Transitions)
+├── modules/
+│   ├── trends.py            # Trend sources (Google Trends, News, YouTube, Reddit)
+│   ├── brain.py             # Topic picker, research, scriptwriter, metadata (Gemini)
+│   ├── audio.py             # Voice + word timings (edge-tts)
+│   ├── captions.py          # Word-by-word caption files (.ass)
+│   ├── asset_manager.py     # Pexels/Pixabay downloader (Dual-Visual logic)
+│   ├── composer.py          # FFmpeg editor: captions, transitions, music, SFX
+│   ├── publisher.py         # The YouTube uploader every script uses
+│   ├── analytics.py         # YouTube Analytics feedback loop
+│   └── metadata_generator.py# Metadata for older videos without a .json
 │
-├── main.py                  # Entry point (Orchestrator)
-└── requirements.txt         # Python dependencies
-
+├── main.py                  # Generate (and optionally upload) videos
+├── daily_pipeline.py        # Generate N videos then upload them (cron on a VM)
+├── upload.py                # Upload what is in assets/final, interactively
+├── upload_scheduled.py      # Upload the next N pending videos (cron)
+├── webapp.py                # Phone-friendly web UI
+└── authorize_youtube.py     # One-time YouTube OAuth
 ```
 
 ---
@@ -102,9 +111,21 @@ Required:
 - `GEMINI_API_KEY` for script generation
 - `PEXELS_API_KEY` for stock video search/download
 
-Optional:
+Optional (all free):
 
-- `GEMINI_MODEL` to override the default `gemini-3.5-flash` model
+- `PIXABAY_API_KEY` — second footage source.
+- `YOUTUBE_API_KEY` — adds YouTube's trending chart to the trend sources.
+- `CHANNEL_NICHE` — what your channel covers; the picker only rides trends that fit it.
+- `GEMINI_MODEL` to override the default `gemini-3.5-flash` model.
+
+See `.env.example` for the rest (trend sources, caption font, music volume).
+
+### 5. Music (optional)
+
+Drop royalty-free tracks (e.g. from the YouTube Audio Library or Pixabay Music)
+into `assets/music/`. To match the video's mood, use subfolders named
+`mysterious`, `epic`, `upbeat`, `dramatic` or `calm`. Without music the video is
+rendered with voice and transition sounds only.
 
 ---
 
@@ -119,8 +140,8 @@ python main.py
 
 ```
 
-1. The AI picks a trending topic, writes the script, generates the audio, downloads stock footage, and edits the video.
-2. The final video is saved to `assets/final/` with a timestamped name (e.g. `short_20260812_1930.mp4`).
+1. It collects today's trends, picks one with a good angle for your niche, researches it, writes the script, generates the audio, downloads stock footage, and edits the video with captions and music.
+2. The final video is saved to `assets/final/` with a timestamped name (e.g. `short_20260812_193000.mp4`), next to a `.json` holding its topic, script and YouTube title/description/tags.
 
 ### Automated / Unattended Runs
 
@@ -137,15 +158,22 @@ python main.py --topic "Why the Sahara was once green"
 # Batch: produce 3 videos in one invocation
 python main.py --runs 3
 
-# Pick a voice and a fixed output name
-python main.py --voice en-GB-SoniaNeural --output daily_short.mp4
+# English video with a UK voice and a fixed output name
+python main.py --lang en --voice en-GB-SoniaNeural --output daily_short.mp4
+
+# See today's trend candidates without generating anything
+python -m modules.trends
 ```
 
 | Flag | Purpose |
 | --- | --- |
 | `--topic` | Skip the AI topic picker and use your own topic. |
 | `--runs N` | Generate N videos in one invocation (default `1`). |
-| `--voice` | Any `edge-tts` voice (default `en-US-AvaNeural`). |
+| `--lang` | `pt-BR` or `en`. Default: follows `--voice`, else `pt-BR`. |
+| `--voice` | Any `edge-tts` voice (default: Francisca for pt-BR, Ava for en). |
+| `--no-captions` | Skip the burned-in captions. |
+| `--no-music` / `--no-sfx` | Skip background music / transition whooshes. |
+| `--no-grounding` | Write the script without Google Search research. |
 | `--output` | Output filename for a single run (default: timestamped). |
 | `--keep-cache` | Keep intermediate audio/video files instead of cleaning them. |
 | `--fail-fast` | Stop a batch at the first failed run. |
@@ -249,7 +277,9 @@ not just an API key, so there is a one-time browser step.
 python authorize_youtube.py --client-id XXX --client-secret YYY
 ```
 
-It opens the Google consent screen and prints three values. Put them in your
+It opens the Google consent screen and prints three values. Besides uploading,
+it asks for read-only analytics access, which the feedback loop uses. If you
+minted a token before this was added, run it again. Put them in your
 `.env` for local runs, or add them as repository secrets (`YOUTUBE_CLIENT_ID`,
 `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN`) for the Actions workflow.
 
@@ -271,37 +301,56 @@ python main.py --runs 3 --upload             # batch, each one uploaded
   long-lived token, otherwise the scheduled workflow starts failing weekly.
 - **Quota.** An upload costs 1600 units against a default daily quota of 10,000,
   so roughly **6 uploads per day** before the API starts refusing.
+- Every uploader (`main.py --upload`, `upload.py`, `upload_scheduled.py`) uses
+  the same credentials and the same `assets/final/upload_history.json`, so a
+  video is never uploaded twice. An old `token.pickle` still works for uploads.
 - A failed upload never discards the video — the MP4 stays in `assets/final/`
   and the workflow still publishes it as an artifact.
 
 ---
 
+## 📊 Learning from Results
+
+Once a few uploads are at least 2 days old, each run reads their views and
+average percentage watched from YouTube Analytics (at most once a day) and gives
+the topic picker the best and worst performers. Retention is what makes YouTube
+push a Short, so that is what it ranks by. To see the report yourself:
+
+```bash
+python -m modules.analytics
+```
+
+---
+
 ## 🧩 Module Breakdown
 
-### `brain.py` ( The Writer)
+### `trends.py` (The Scout)
 
-- **Input:** Topic string.
-- **Logic:** Prompts Gemini to create an 8-9 scene JSON script. It asks for **two** visual keywords per scene (`visual_1`, `visual_2`) to enable the A/B split effect.
+- Collects candidates from Google Trends (RSS), Google News (top, science, technology) and, with keys, YouTube trending and Reddit. Any source that fails is skipped.
+
+### `brain.py` (The Writer)
+
+- **Topic:** Gemini picks the trend with the best safe explainer angle for `CHANNEL_NICHE`, avoiding topics from the last 60 days and leaning on what performed well.
+- **Research:** a grounded Google Search call builds a fact sheet the script must stick to.
+- **Script:** 6-7 fast scenes for news, 8-9 for evergreen topics; best of 5 hooks; loop ending; two visual keywords and a mood per scene.
 
 ### `audio.py` (The Voice)
 
-- **Input:** Text script.
-- **Logic:** Generates MP3 voice clips with `edge-tts`.
-- **Post-Processing:** Reads durations with `mutagen` so scenes can be synced to audio length.
+- Generates MP3 clips with `edge-tts` and records when each word is spoken, for the captions.
+
+### `captions.py` (The Subtitler)
+
+- Writes an `.ass` file per scene: 2-3 word chunks, current word highlighted, and the hook title over the first seconds of scene 1.
 
 ### `asset_manager.py` (The Librarian)
 
-- **Input:** Visual keywords.
-- **Logic:** Searches Pexels for **Portrait (9:16)** videos. Downloads pairs of videos for every scene. Handles fallbacks (if Video B is missing, reuse Video A).
+- Searches Pexels (then Pixabay) for **portrait** videos, two per scene, never reusing a clip, and skips 4K files when an HD one exists.
 
 ### `composer.py` (The Editor)
 
-- **Input:** Audio files + Video files.
-- **Logic:**
-- **Scene Processing:** Cuts the scene duration in half. Plays Video A for the first half, Video B for the second half.
-- **Avatar Injection:** Identifies a random "middle" scene (not hook/outro) and replaces the stock footage with your Avatar loop.
-- **Stitching:** Merges all scenes using `xfade` transitions (wipes, slides).
-- **Rendering:** Exports as `yuv420p` H.264 MP4 with `faststart` flags for maximum compatibility.
+- **Scene Processing:** Video A for the first half of the narration, Video B for the second, captions burned in.
+- **Avatar Injection:** Replaces random middle scenes with your avatar loop.
+- **Stitching:** `xfade` transitions, whooshes on each cut, background music ducked under the voice. If the mix fails on an older FFmpeg, it re-renders with voice only.
 
 ---
 
@@ -310,6 +359,14 @@ python main.py --runs 3 --upload             # batch, each one uploaded
 **Q: The video is black or corrupt (0x80004005 error).**
 
 - **Fix:** This is usually a Windows codec issue. The updated `composer.py` forces `pix_fmt='yuv420p'`. Try opening the file with VLC Media Player.
+
+**Q: There are no captions.**
+
+- **Fix:** Your FFmpeg was built without libass (`ffmpeg -filters` has no `subtitles`). The run prints a warning and continues without captions. The gyan.dev builds on Windows and the apt package on Linux include it.
+
+**Q: Captions use the wrong font.**
+
+- **Fix:** Set `CAPTION_FONT` to a font installed on the machine, or put a `.ttf` in `assets/fonts/` and set `CAPTION_FONT` to its family name.
 
 **Q: "Avatar file missing" error.**
 

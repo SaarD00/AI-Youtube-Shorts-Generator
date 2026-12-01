@@ -5,6 +5,10 @@ Run this on a machine with a browser. It opens the Google consent screen once
 and prints a refresh token that never needs a browser again — put that token in
 your .env (local runs) or in repository secrets (GitHub Actions).
 
+It asks for upload access plus read-only access to the channel's analytics,
+which the topic picker uses to learn what performs well. Re-run it if your
+token predates the analytics scopes.
+
     python authorize_youtube.py --client-id XXX --client-secret YYY
 
 Get the client id/secret from Google Cloud Console → APIs & Services →
@@ -17,7 +21,7 @@ import sys
 
 from google_auth_oauthlib.flow import InstalledAppFlow
 
-from modules.publisher import SCOPES
+from modules.publisher import ALL_SCOPES
 
 
 def main():
@@ -41,7 +45,7 @@ def main():
         }
     }
 
-    flow = InstalledAppFlow.from_client_config(client_config, SCOPES)
+    flow = InstalledAppFlow.from_client_config(client_config, ALL_SCOPES)
     # prompt='consent' forces Google to return a refresh token even if this
     # account already granted the scope on a previous run.
     credentials = flow.run_local_server(port=0, prompt="consent", access_type="offline")

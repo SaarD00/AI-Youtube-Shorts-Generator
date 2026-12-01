@@ -12,15 +12,32 @@ class AudioEngine:
     async def generate_audio(self, text, output_filename, retries=3):
         """
         Generates MP3 with retry logic to handle connection drops.
+        Returns (path, words): words carry each spoken word's start/end in
+        seconds, which the captions use.
         """
         output_path = os.path.join(self.output_dir, output_filename)
-        
+
         for attempt in range(retries):
             try:
                 # Rate +10% for engagement
-                communicate = edge_tts.Communicate(text, self.voice, rate="+10%")
-                await communicate.save(output_path)
-                return output_path
+                communicate = edge_tts.Communicate(text, self.voice, rate="+10%",
+                                                   boundary="WordBoundary")
+                words = []
+                with open(output_path, "wb") as audio_file:
+                    async for chunk in communicate.stream():
+                        if chunk["type"] == "audio":
+                            audio_file.write(chunk["data"])
+                        elif chunk["type"] == "WordBoundary":
+                            # edge-tts reports offsets in 100-nanosecond ticks.
+                            start = chunk["offset"] / 10_000_000
+                            words.append({
+                                "text": chunk["text"],
+                                "start": start,
+                                "end": start + chunk["duration"] / 10_000_000,
+                            })
+                if os.path.getsize(output_path) == 0:
+                    raise RuntimeError("edge-tts returned no audio")
+                return output_path, words
             
             except Exception as e:
                 print(f"      ⚠️ Audio Error (Attempt {attempt+1}/{retries}): {e}")
@@ -53,7 +70,7 @@ class AudioEngine:
             
             try:
                 # Generate Audio
-                file_path = await self.generate_audio(text, filename)
+                file_path, words = await self.generate_audio(text, filename)
                 
                 # Get Duration
                 duration = self.get_audio_duration(file_path)
@@ -64,6 +81,7 @@ class AudioEngine:
                 # Update Scene Data
                 scene['audio_path'] = file_path
                 scene['duration'] = duration
+                scene['words'] = words
                 narrated.append(scene)
 
                 print(f"   ✅ Scene {scene_id}: {duration:.2f}s generated.")

@@ -28,3 +28,8 @@ client_secrets.json
 token.pickle
 upload_history.json
 metadata_review.json
+
+# Pipeline state (topic history, channel stats) and module test output
+/assets/topic_history.json
+/assets/performance.json
+script.json

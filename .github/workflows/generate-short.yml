@@ -15,10 +15,17 @@ on:
         required: false
         default: "1"
         type: string
-      voice:
-        description: "edge-tts voice"
+      lang:
+        description: "Script language"
         required: false
-        default: "en-US-AvaNeural"
+        default: "pt-BR"
+        type: choice
+        options:
+          - pt-BR
+          - en
+      voice:
+        description: "edge-tts voice (leave empty for the language's default)"
+        required: false
         type: string
       upload:
         description: "Upload the result to YouTube"
@@ -57,6 +64,18 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      # Topic history and channel stats live in files; carry them between runs
+      # so the picker does not repeat topics and keeps learning.
+      - name: Restore topic history and stats
+        uses: actions/cache@v4
+        with:
+          path: |
+            assets/topic_history.json
+            assets/performance.json
+            assets/final/upload_history.json
+          key: shorts-state-${{ github.run_id }}
+          restore-keys: shorts-state-
+
       - name: Preflight
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -68,18 +87,25 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          CHANNEL_NICHE: ${{ vars.CHANNEL_NICHE }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           # Passed as env rather than interpolated into the script, so a topic
           # containing shell metacharacters cannot break out of the command.
           INPUT_TOPIC: ${{ inputs.topic }}
           INPUT_RUNS: ${{ inputs.runs || '1' }}
-          INPUT_VOICE: ${{ inputs.voice || 'en-US-AvaNeural' }}
+          INPUT_LANG: ${{ inputs.lang || 'pt-BR' }}
+          INPUT_VOICE: ${{ inputs.voice }}
           INPUT_UPLOAD: ${{ inputs.upload }}
           INPUT_PRIVACY: ${{ inputs.privacy || 'private' }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
         run: |
-          ARGS=(--runs "$INPUT_RUNS" --voice "$INPUT_VOICE")
+          ARGS=(--runs "$INPUT_RUNS" --lang "$INPUT_LANG")
+          if [ -n "$INPUT_VOICE" ]; then
+            ARGS+=(--voice "$INPUT_VOICE")
+          fi
           if [ -n "$INPUT_TOPIC" ]; then
             ARGS+=(--topic "$INPUT_TOPIC")
           fi
