@@ -17,6 +17,8 @@ Thumbs.db
 /assets/final
 /assets/temp
 /assets/video_clips
+/assets/voice_samples
+/assets/profile
 __pycache__/
 *.pyc
 /assets/avatar/avatar.mp4
@@ -33,3 +35,9 @@ metadata_review.json
 /assets/topic_history.json
 /assets/performance.json
 script.json
+/assets/scripts
+
+# Parkour-story template: rendered videos, your gameplay recordings, story history
+/assets/final_parkour
+/assets/backgrounds
+/assets/story_history.json

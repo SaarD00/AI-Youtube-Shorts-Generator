@@ -3,7 +3,8 @@ Builds .ass subtitle files for burned-in, word-by-word captions.
 
 Most Shorts are watched muted, so every scene shows its narration in short
 2-3 word chunks with the word being spoken highlighted. Scene 1 also gets the
-hook as a big on-screen title for its first seconds.
+hook as a big on-screen title for its first seconds, and the scene that states
+the video's main point shows it as a gold title card.
 
 Timings come from edge-tts word boundaries (scene['words']). When those are
 missing, words are spread across the scene in proportion to their length.
@@ -24,6 +25,7 @@ HOOK_BOX = "&H00000000"
 MAX_WORDS_PER_CHUNK = 3
 MAX_CHARS_PER_CHUNK = 16
 HOOK_SECONDS = 2.8
+KEY_POINT_SECONDS = 4.0
 
 
 def _font():
@@ -76,13 +78,27 @@ def _chunks(words):
         yield chunk
 
 
-def build_ass(scene, output_path, hook_text=""):
+def build_ass(scene, output_path, hook_text="", key_text="", layout="explainer",
+              hook_seconds=HOOK_SECONDS):
     """
     Writes the caption file for one scene and returns its path.
+
+    layout "story" (narrated stories over gameplay) centres the captions on
+    screen and shows hook_text as a white title card at the top.
     """
     duration = float(scene.get("duration") or 0)
     words = scene.get("words") or _estimate_words(scene["text"], duration)
     font = _font()
+    if layout == "story":
+        caption_style = (f"Style: Caption,{font},92,{WHITE},{WHITE},{BLACK},&H80000000,"
+                         "-1,0,0,0,100,100,0,0,1,8,3,5,80,80,0,1")
+        hook_style = (f"Style: Hook,{font},70,{BLACK},{BLACK},{WHITE},&H00000000,"
+                      "-1,0,0,0,100,100,0,0,3,28,0,8,110,110,330,1")
+    else:
+        caption_style = (f"Style: Caption,{font},86,{WHITE},{WHITE},{BLACK},&H80000000,"
+                         "-1,0,0,0,100,100,0,0,1,7,3,2,80,80,560,1")
+        hook_style = (f"Style: Hook,{font},104,{WHITE},{WHITE},{HOOK_BOX},&H00000000,"
+                      "-1,0,0,0,100,100,0,0,3,22,0,8,90,90,260,1")
 
     lines = [
         "[Script Info]",
@@ -96,19 +112,29 @@ def build_ass(scene, output_path, hook_text=""):
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
         "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Caption,{font},86,{WHITE},{WHITE},{BLACK},&H80000000,"
-        "-1,0,0,0,100,100,0,0,1,7,3,2,80,80,560,1",
-        f"Style: Hook,{font},104,{WHITE},{WHITE},{HOOK_BOX},&H00000000,"
-        "-1,0,0,0,100,100,0,0,3,22,0,8,90,90,260,1",
+        caption_style,
+        hook_style,
+        f"Style: KeyPoint,{font},92,{BLACK},{BLACK},{HIGHLIGHT},&H00000000,"
+        "-1,0,0,0,100,100,0,0,3,20,0,8,90,90,240,1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
 
     if hook_text:
-        end = min(HOOK_SECONDS, duration) if duration else HOOK_SECONDS
+        end = min(hook_seconds, duration) if duration else hook_seconds
+        title = hook_text if layout == "story" else hook_text.upper()
         lines.append(
-            f"Dialogue: 1,{_ts(0)},{_ts(end)},Hook,,0,0,0,,{{\\fad(120,220)}}{_escape(hook_text.upper())}"
+            f"Dialogue: 1,{_ts(0)},{_ts(end)},Hook,,0,0,0,,{{\\fad(120,220)}}{_escape(title)}"
+        )
+
+    if key_text:
+        # Lands just after the scene starts, so it reads as the answer arriving.
+        start = min(0.3, duration / 4) if duration else 0.3
+        end = min(start + KEY_POINT_SECONDS, duration) if duration else start + KEY_POINT_SECONDS
+        lines.append(
+            f"Dialogue: 1,{_ts(start)},{_ts(end)},KeyPoint,,0,0,0,,"
+            f"{{\\fad(150,250)\\fscx85\\fscy85\\t(0,180,\\fscx100\\fscy100)}}{_escape(key_text.upper())}"
         )
 
     chunks = list(_chunks(words))

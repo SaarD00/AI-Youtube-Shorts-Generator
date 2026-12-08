@@ -22,15 +22,24 @@ PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PROJECT_DIR)
 
 from main import main_async, parse_args as parse_main_args
+from modules.brain import GEMINI_OFF, gemini_enabled
 from upload_scheduled import upload_batch, show_status, log
 
 
-async def run_daily_pipeline(count=2, generate_only=False, upload_only=False, lang="pt-BR"):
+async def run_daily_pipeline(count=2, generate_only=False, upload_only=False, lang="en"):
     log("\n" + "═" * 60)
     log(f"🚀 INICIANDO PIPELINE DIÁRIO AUTÔNOMO [{lang}] — AUTOSHORTS AI")
     log("═" * 60)
 
     # 1. GERAÇÃO DE VÍDEOS COM IA
+    if not upload_only and not gemini_enabled():
+        # Claude writes and reviews every script in a Claude Code session now;
+        # this run only uploads videos rendered there.
+        log(f"\n⏭️ [ETAPA 1/3] Pulando a geração: {GEMINI_OFF}")
+        if generate_only:
+            return 1
+        upload_only = True
+
     if not upload_only:
         log(f"\n🎬 [ETAPA 1/3] Gerando {count} novo(s) vídeo(s) [{lang}] com IA...")
         log("   • IA selecionando tópicos em alta")
@@ -68,7 +77,7 @@ async def run_daily_pipeline(count=2, generate_only=False, upload_only=False, la
 def main():
     parser = argparse.ArgumentParser(description="Pipeline Diário Autônomo (Geração + Upload)")
     parser.add_argument("--count", type=int, default=2, help="Quantidade de vídeos a gerar e publicar por dia (padrão: 2)")
-    parser.add_argument("--lang", choices=["pt-BR", "en"], default="pt-BR", help="Idioma dos vídeos gerados (padrão: pt-BR)")
+    parser.add_argument("--lang", choices=["pt-BR", "en"], default="en", help="Idioma dos vídeos gerados (padrão: en)")
     parser.add_argument("--generate-only", action="store_true", help="Apenas gerar vídeos, sem fazer upload")
     parser.add_argument("--upload-only", action="store_true", help="Apenas fazer upload dos vídeos pendentes")
     parser.add_argument("--status", action="store_true", help="Ver status dos vídeos e histórico")

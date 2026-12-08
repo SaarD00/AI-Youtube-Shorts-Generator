@@ -18,7 +18,7 @@ def _env_float(name, default):
 
 
 class Composer:
-    def __init__(self, captions=True, music=True, sfx=True):
+    def __init__(self, captions=True, music=True, sfx=False):
         self.temp_dir = os.path.join(os.getcwd(), "assets", "temp")
         self.final_dir = os.path.join(os.getcwd(), "assets", "final")
         self.avatar_path = os.path.join(os.getcwd(), "assets", "avatar", "avatars.mp4")
@@ -43,6 +43,24 @@ class Composer:
             return float(probe['format']['duration'])
         except:
             return 0.0
+
+    @staticmethod
+    def _fitted(path, seconds):
+        """
+        `seconds` of a clip (looped if shorter) filling the 1080x1920 frame.
+        force_original_aspect_ratio='increase' fills the 9:16 frame and lets
+        the crop trim the overflow; a bare scale would squash any clip Pexels
+        returns in a different aspect ratio.
+        """
+        return (
+            ffmpeg.input(path, stream_loop=-1)
+            .trim(duration=seconds)
+            .setpts('PTS-STARTPTS')
+            .filter('scale', 1080, 1920, force_original_aspect_ratio='increase')
+            .filter('crop', 1080, 1920)
+            .filter('setsar', 1)
+            .filter('fps', fps=30, round='up')
+        )
 
     def process_scene(self, scene, video_pair, is_avatar=False):
         """
@@ -78,38 +96,21 @@ class Composer:
                     # ---------------------------------------------------------
                     .filter('scale', 1080, 1920, force_original_aspect_ratio='increase')
                     .filter('crop', 1080, 1920)
+                    .filter('setsar', 1)
                     .filter('fps', fps=30, round='up')
                 )
             else:
                 # --- DUAL VIDEO MODE (50/50 Split) ---
                 print(f"   ⚙️ Processing Scene {scene_id}: 🎞️ A/B Split Mode")
                 path_a, path_b = video_pair
-                
-                duration_a = total_duration / 2
-                duration_b = (total_duration / 2) + 0.5 
-
-                # force_original_aspect_ratio='increase' fills the 9:16 frame and
-                # lets the crop trim the overflow; a bare scale would squash any
-                # clip Pexels returns in a different aspect ratio.
-                stream_a = (
-                    ffmpeg.input(path_a, stream_loop=-1)
-                    .trim(duration=duration_a)
-                    .setpts('PTS-STARTPTS')
-                    .filter('scale', 1080, 1920, force_original_aspect_ratio='increase')
-                    .filter('crop', 1080, 1920)
-                    .filter('fps', fps=30, round='up')
-                )
-
-                stream_b = (
-                    ffmpeg.input(path_b, stream_loop=-1)
-                    .trim(duration=duration_b)
-                    .setpts('PTS-STARTPTS')
-                    .filter('scale', 1080, 1920, force_original_aspect_ratio='increase')
-                    .filter('crop', 1080, 1920)
-                    .filter('fps', fps=30, round='up')
-                )
-
-                video_stream = ffmpeg.concat(stream_a, stream_b, v=1, a=0)
+                if path_a == path_b:
+                    # One clip for the whole scene plays straight through:
+                    # restarting it halfway would jump a picture's zoom back out.
+                    video_stream = self._fitted(path_a, total_duration + 0.5)
+                else:
+                    video_stream = ffmpeg.concat(self._fitted(path_a, total_duration / 2),
+                                                 self._fitted(path_b, total_duration / 2 + 0.5),
+                                                 v=1, a=0)
 
             if self.captions:
                 video_stream = self._burn_captions(scene, video_stream)
@@ -137,7 +138,7 @@ class Composer:
         Adds the scene's word-by-word captions (and the hook title on scene 1).
         """
         ass_path = os.path.join(self.temp_dir, f"captions_{scene['id']}.ass")
-        build_ass(scene, ass_path, scene.get('hook_text', ''))
+        build_ass(scene, ass_path, scene.get('hook_text', ''), scene.get('key_text', ''))
         # A relative, forward-slash path: an absolute Windows path's drive colon
         # would be read as a filter option separator.
         relative = os.path.relpath(ass_path).replace("\\", "/")
@@ -156,10 +157,13 @@ class Composer:
         
         # Only inject if we have enough scenes (need at least 4 scenes to safely pick 2 middle ones)
         if len(script_data) >= 4 and os.path.exists(self.avatar_path):
-            valid_range = list(range(1, len(script_data) - 1)) # All valid middle indices
+            # Never over a real picture of the subject or the main point: those
+            # are the scenes the viewer most needs to see.
+            valid_range = [i for i in range(1, len(script_data) - 1)
+                           if not script_data[i].get('picture') and not script_data[i].get('key_text')]
             
             # Pick 2 unique indices if possible, otherwise just 1
-            count_to_pick = 2 if len(valid_range) >= 2 else 1
+            count_to_pick = min(2, len(valid_range))
             avatar_indices = random.sample(valid_range, count_to_pick)
             
             # Sort them just for cleaner logging
@@ -231,8 +235,8 @@ class Composer:
 
     def _sound_design(self, voice, total_duration, transition_offsets, moods):
         """
-        Layers background music (ducked under the voice) and a whoosh on every
-        transition. Returns the voice untouched when neither is available.
+        Layers background music (ducked under the voice) and, when sfx is on,
+        a whoosh on every transition. Returns the voice untouched when neither is available.
         """
         track = self._pick_music(moods) if self.music else None
         whooshes = self._whoosh() if self.sfx and transition_offsets else []

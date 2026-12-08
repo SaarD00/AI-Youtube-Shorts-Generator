@@ -17,6 +17,7 @@ import argparse
 
 from modules.publisher import YouTubeUploader, load_history, load_sidecar, uploaded_filenames, HISTORY_FILE
 from modules.metadata_generator import generate_metadata_batch, load_metadata
+from modules.brain import GEMINI_OFF, gemini_enabled
 
 
 def _find_videos(video_dir):
@@ -82,7 +83,7 @@ Exemplos:
     )
     parser.add_argument(
         "--generate-meta", action="store_true",
-        help="Gerar título, descrição e tags automaticamente com Gemini AI"
+        help="Gerar título, descrição e tags automaticamente com Gemini AI (precisa de USE_GEMINI=1)"
     )
     parser.add_argument(
         "--meta-file",
@@ -173,6 +174,9 @@ def main():
             print("❌ Nenhum metadado carregado. Verifique o arquivo.")
             return 1
     elif args.generate_meta:
+        if not gemini_enabled():
+            print(f"❌ --generate-meta: {GEMINI_OFF}")
+            return 1
         print("🤖 Gerando metadados com Gemini AI...\n")
         metadata_list = generate_metadata_batch(video_dir)
         if not metadata_list:
@@ -253,7 +257,7 @@ def main():
             description=meta.get('description', ''),
             tags=meta.get('tags', []),
             privacy_status=args.privacy,
-            language=meta.get('language') or 'pt-BR',
+            language=meta.get('language') or 'en',
         )
         if result:
             success_count += 1

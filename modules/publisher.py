@@ -8,15 +8,23 @@ Credentials, in order:
 2. token.pickle in the project root, left by the older uploader. Still honoured
    so an existing VM keeps working; it is refreshed and saved back.
 
-It also owns the shared upload history (assets/final/upload_history.json) and
-the per-video sidecar metadata (<video>.json) that main.py writes at render time.
+A second channel (another YouTube account, e.g. the parkour-story channel)
+is a "channel profile": its refresh token lives in YOUTUBE_REFRESH_TOKEN_<NAME>
+(minted with `authorize_youtube.py --channel <name>`), and it may have its own
+YOUTUBE_CLIENT_ID_<NAME> / YOUTUBE_CLIENT_SECRET_<NAME>, else it shares the main
+client. Pass channel="<name>" to YouTubeUploader. A channel never falls back to
+the main channel's token, so a video cannot land on the wrong channel.
+
+It also owns the upload history (assets/final/upload_history.json, one file per
+channel profile) and the per-video sidecar metadata (<video>.json) written at
+render time.
 """
 import json
 import os
 import pickle
 import random
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -46,15 +54,29 @@ MAX_RETRIES = 8
 RETRYABLE_STATUS_CODES = (500, 502, 503, 504)
 
 
-def get_credentials(scopes=None):
+def channel_key(name, channel=None):
+    """YOUTUBE_REFRESH_TOKEN for the main channel, YOUTUBE_REFRESH_TOKEN_PARKOUR for channel 'parkour'."""
+    return f"{name}_{channel.upper()}" if channel else name
+
+
+def channel_settings(channel=None):
+    """(client_id, client_secret, refresh_token) for a channel profile."""
+    if not channel:
+        return (os.getenv("YOUTUBE_CLIENT_ID"), os.getenv("YOUTUBE_CLIENT_SECRET"),
+                os.getenv("YOUTUBE_REFRESH_TOKEN"))
+    # The OAuth client may be shared with the main channel; the token never is.
+    return (os.getenv(channel_key("YOUTUBE_CLIENT_ID", channel)) or os.getenv("YOUTUBE_CLIENT_ID"),
+            os.getenv(channel_key("YOUTUBE_CLIENT_SECRET", channel)) or os.getenv("YOUTUBE_CLIENT_SECRET"),
+            os.getenv(channel_key("YOUTUBE_REFRESH_TOKEN", channel)))
+
+
+def get_credentials(scopes=None, channel=None):
     """
     Returns refreshed Google credentials, or raises RuntimeError explaining how
     to set them up. Never opens a browser: scheduled runs have nobody to click.
     """
     scopes = scopes or SCOPES
-    client_id = os.getenv("YOUTUBE_CLIENT_ID")
-    client_secret = os.getenv("YOUTUBE_CLIENT_SECRET")
-    refresh_token = os.getenv("YOUTUBE_REFRESH_TOKEN")
+    client_id, client_secret, refresh_token = channel_settings(channel)
 
     if client_id and client_secret and refresh_token:
         credentials = Credentials(
@@ -67,6 +89,13 @@ def get_credentials(scopes=None):
         )
         credentials.refresh(Request())
         return credentials
+
+    if channel:
+        raise RuntimeError(
+            f"No YouTube credentials for channel '{channel}'. Run "
+            f"`python authorize_youtube.py --channel {channel}`, sign in with that channel's "
+            f"Google account, and it saves {channel_key('YOUTUBE_REFRESH_TOKEN', channel)} to .env."
+        )
 
     if os.path.exists(LEGACY_TOKEN_FILE):
         with open(LEGACY_TOKEN_FILE, "rb") as token:
@@ -89,12 +118,10 @@ def get_credentials(scopes=None):
     )
 
 
-def has_credentials():
-    return bool(
-        (os.getenv("YOUTUBE_CLIENT_ID") and os.getenv("YOUTUBE_CLIENT_SECRET")
-         and os.getenv("YOUTUBE_REFRESH_TOKEN"))
-        or os.path.exists(LEGACY_TOKEN_FILE)
-    )
+def has_credentials(channel=None):
+    if channel:
+        return all(channel_settings(channel))
+    return bool(all(channel_settings()) or os.path.exists(LEGACY_TOKEN_FILE))
 
 
 # --- Sidecar metadata ------------------------------------------------------
@@ -119,33 +146,44 @@ def save_sidecar(video_path, data):
 
 # --- Upload history --------------------------------------------------------
 
-def load_history():
+def history_file(channel=None):
+    """Each channel profile keeps its own history, so analytics only sees the main channel's."""
+    if not channel:
+        return HISTORY_FILE
+    return os.path.join(os.path.dirname(HISTORY_FILE), f"upload_history_{channel}.json")
+
+
+def load_history(channel=None):
     try:
-        with open(HISTORY_FILE, encoding="utf-8") as f:
+        with open(history_file(channel), encoding="utf-8") as f:
             history = json.load(f)
         return history if isinstance(history, list) else []
     except (OSError, json.JSONDecodeError):
         return []
 
 
-def uploaded_filenames():
+def uploaded_filenames(channel=None):
     return {
         entry.get("filename") if isinstance(entry, dict) else entry
-        for entry in load_history()
+        for entry in load_history(channel)
     }
 
 
-def record_upload(video_path, video_id, title):
-    os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
-    history = load_history()
-    history.append({
+def record_upload(video_path, video_id, title, channel=None, publish_at=None):
+    path = history_file(channel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    history = load_history(channel)
+    entry = {
         "filename": os.path.basename(video_path),
         "video_id": video_id,
         "title": title,
         "url": f"https://youtube.com/shorts/{video_id}",
         "uploaded_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-    })
-    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+    }
+    if publish_at:
+        entry["publish_at"] = publish_at  # UTC; the video is private until then
+    history.append(entry)
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(history, f, ensure_ascii=False, indent=4)
 
 
@@ -156,8 +194,11 @@ class YouTubeUploader:
     Uploads a finished short to YouTube without ever needing a browser.
     """
 
-    def __init__(self):
-        if not has_credentials():
+    def __init__(self, channel=None):
+        self.channel = channel or None
+        if not has_credentials(self.channel):
+            if self.channel:
+                get_credentials(SCOPES, self.channel)  # raises with the how-to
             raise RuntimeError(
                 "YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET and YOUTUBE_REFRESH_TOKEN are not set. "
                 "Run authorize_youtube.py once and copy the values it prints into your .env file."
@@ -166,7 +207,7 @@ class YouTubeUploader:
 
     def _service(self):
         if self._youtube is None:
-            self._youtube = build("youtube", "v3", credentials=get_credentials(SCOPES),
+            self._youtube = build("youtube", "v3", credentials=get_credentials(SCOPES, self.channel),
                                   cache_discovery=False)
         return self._youtube
 
@@ -206,16 +247,27 @@ class YouTubeUploader:
         return response
 
     def upload(self, video_path, title, description, tags=None, privacy_status="private",
-               category_id="27", language=None):
+               category_id="27", language=None, publish_at=None):
         """
         Uploads video_path and returns {"id", "url"}, or None on failure.
 
         privacy_status defaults to 'private' on purpose: an unverified Google
         Cloud project has its uploads forced private anyway, and it gives you a
         chance to review before anything goes live.
+
+        publish_at (a timezone-aware datetime) uploads the video as private and
+        lets YouTube make it public at that time, so nothing has to run then.
         """
         if not os.path.exists(video_path):
             print(f"❌ Upload skipped: {video_path} does not exist.")
+            return None
+
+        # A video rendered for one channel (its sidecar says which) is never
+        # uploaded to another.
+        meant_for = (load_sidecar(video_path) or {}).get("channel") or None
+        if meant_for != self.channel:
+            print(f"❌ Upload skipped: {os.path.basename(video_path)} was made for channel "
+                  f"'{meant_for or 'main'}', not '{self.channel or 'main'}'.")
             return None
 
         # YouTube truncates past these limits, so trim deliberately instead.
@@ -242,15 +294,25 @@ class YouTubeUploader:
             snippet["defaultLanguage"] = language
             snippet["defaultAudioLanguage"] = language
 
-        body = {
-            "snippet": snippet,
-            "status": {
-                "privacyStatus": privacy_status,
-                "selfDeclaredMadeForKids": False,
-            },
-        }
+        status = {"privacyStatus": privacy_status, "selfDeclaredMadeForKids": False}
+        if publish_at is not None:
+            if publish_at.tzinfo is None:
+                print("❌ Upload skipped: publish_at needs a timezone.")
+                return None
+            when = publish_at.astimezone(timezone.utc)
+            if when <= datetime.now(timezone.utc):
+                print(f"❌ Upload skipped: publish_at {when.isoformat()} is in the past.")
+                return None
+            # YouTube only schedules private videos; it flips them to public at publishAt.
+            privacy_status = "private"
+            status["privacyStatus"] = privacy_status
+            status["publishAt"] = when.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        body = {"snippet": snippet, "status": status}
 
         print(f"📤 Uploading to YouTube as '{privacy_status}': {title}")
+        if "publishAt" in status:
+            print(f"   🕒 Goes public at {status['publishAt']} (UTC)")
 
         try:
             service = self._service()
@@ -273,6 +335,7 @@ class YouTubeUploader:
             return None
 
         url = f"https://youtube.com/shorts/{video_id}"
-        record_upload(video_path, video_id, title)
+        record_upload(video_path, video_id, title, self.channel,
+                      publish_at=status.get("publishAt"))
         print(f"✅ Uploaded: {url}")
         return {"id": video_id, "url": url}

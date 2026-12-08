@@ -24,6 +24,7 @@ sys.path.insert(0, PROJECT_DIR)
 from modules.publisher import (YouTubeUploader, HISTORY_FILE, load_history,
                                load_sidecar, uploaded_filenames)
 from modules.metadata_generator import generate_metadata, load_metadata
+from modules.brain import gemini_enabled
 
 VIDEO_DIR = os.path.join(PROJECT_DIR, "assets", "final")
 METADATA_FILE = os.path.join(VIDEO_DIR, "metadata_review.json")
@@ -56,7 +57,8 @@ def metadata_for(video):
     Metadata for one video, best source first:
     1. the sidecar main.py wrote at render time (knows the real topic and script),
     2. a hand-edited entry in metadata_review.json,
-    3. Gemini guessing from the filename (older videos only).
+    3. Gemini guessing from the filename (older videos only, with USE_GEMINI=1).
+    Returns None when there is none.
     """
     sidecar = load_sidecar(os.path.join(VIDEO_DIR, video))
     if sidecar and sidecar.get("metadata", {}).get("title"):
@@ -67,6 +69,8 @@ def metadata_for(video):
             if meta.get('filename') == video:
                 return meta
 
+    if not gemini_enabled():
+        return None
     log(f"🤖 No saved metadata for {video} — generating from the filename...")
     return generate_metadata(video)
 
@@ -93,6 +97,10 @@ def upload_batch(count=VIDEOS_PER_DAY, privacy='public'):
     for i, video in enumerate(batch, 1):
         video_path = os.path.join(VIDEO_DIR, video)
         meta = metadata_for(video)
+        if not meta:
+            log(f"⏭️ Skipping {video}: no saved title (no .json sidecar or metadata_review.json "
+                "entry), and Gemini is off. Have Claude write its metadata in a session.")
+            continue
 
         log(f"\n{'═' * 50}")
         log(f"📤 Upload {i}/{len(batch)}: {video}")
@@ -105,7 +113,7 @@ def upload_batch(count=VIDEOS_PER_DAY, privacy='public'):
             description=meta.get('description', ''),
             tags=meta.get('tags', []),
             privacy_status=privacy,
-            language=meta.get('language') or 'pt-BR',
+            language=meta.get('language') or 'en',
         )
         if result:
             success += 1

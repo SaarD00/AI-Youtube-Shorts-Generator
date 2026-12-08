@@ -25,6 +25,8 @@ from flask import (Flask, abort, redirect, render_template, request,
 
 load_dotenv()
 
+from modules.brain import GEMINI_OFF, gemini_enabled  # noqa: E402
+
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 FINAL_DIR = os.path.join(PROJECT_ROOT, "assets", "final")
 
@@ -34,8 +36,6 @@ VOICES = [
     ("en-GB-SoniaNeural", "Sonia — UK female"),
     ("en-GB-RyanNeural", "Ryan — UK male"),
     ("en-AU-NatashaNeural", "Natasha — AU female"),
-    ("pt-BR-FranciscaNeural", "Francisca — BR female"),
-    ("pt-BR-AntonioNeural", "Antonio — BR male"),
 ]
 
 app = Flask(__name__)
@@ -199,6 +199,8 @@ def index():
 def generate():
     if job.running:
         return {"ok": False, "error": "A run is already in progress."}, 409
+    if not gemini_enabled():
+        return {"ok": False, "error": GEMINI_OFF}, 409
 
     argv = [sys.executable, "main.py"]
 

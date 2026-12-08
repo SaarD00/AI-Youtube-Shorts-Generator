@@ -1,9 +1,10 @@
 name: Generate Short
 
+# Manual only. Claude writes and reviews every script in a Claude Code session
+# (see CLAUDE.md), so there is no daily run, and Gemini, which this workflow
+# needs to write a script, is off unless the repository variable USE_GEMINI
+# is set to 1.
 on:
-  schedule:
-    # 09:00 UTC daily
-    - cron: "0 9 * * *"
   workflow_dispatch:
     inputs:
       topic:
@@ -18,11 +19,11 @@ on:
       lang:
         description: "Script language"
         required: false
-        default: "pt-BR"
+        default: "en"
         type: choice
         options:
-          - pt-BR
           - en
+          - pt-BR
       voice:
         description: "edge-tts voice (leave empty for the language's default)"
         required: false
@@ -47,6 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     # Rendering 9 scenes plus the final stitch takes a while on a hosted runner.
     timeout-minutes: 60
+    env:
+      USE_GEMINI: ${{ vars.USE_GEMINI }}
 
     steps:
       - uses: actions/checkout@v4
@@ -90,11 +93,13 @@ jobs:
           CHANNEL_NICHE: ${{ vars.CHANNEL_NICHE }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
           # Passed as env rather than interpolated into the script, so a topic
           # containing shell metacharacters cannot break out of the command.
           INPUT_TOPIC: ${{ inputs.topic }}
           INPUT_RUNS: ${{ inputs.runs || '1' }}
-          INPUT_LANG: ${{ inputs.lang || 'pt-BR' }}
+          INPUT_LANG: ${{ inputs.lang || 'en' }}
           INPUT_VOICE: ${{ inputs.voice }}
           INPUT_UPLOAD: ${{ inputs.upload }}
           INPUT_PRIVACY: ${{ inputs.privacy || 'private' }}

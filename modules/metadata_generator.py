@@ -15,6 +15,9 @@ DEFAULT_MODEL = "gemini-3.5-flash"
 
 def _get_client():
     """Retorna o cliente do Gemini configurado com a API key."""
+    from modules.brain import GEMINI_OFF, GeminiDisabled, gemini_enabled
+    if not gemini_enabled():
+        raise GeminiDisabled(GEMINI_OFF)
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError(

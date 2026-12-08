@@ -154,7 +154,7 @@ SOURCES = {
 DEFAULT_SOURCES = "google_trends,google_news,youtube"
 
 
-def collect(lang="pt-BR", sources=None):
+def collect(lang="en", sources=None):
     """
     Returns a de-duplicated list of trend candidates from every source that
     answered. An empty list means every source failed.
@@ -202,7 +202,29 @@ def recent_topics(days=HISTORY_DAYS):
                 recent.append(entry["topic"])
         except (KeyError, ValueError, TypeError):
             continue
-    return recent
+    return recent + pending_draft_topics()
+
+
+def pending_draft_topics():
+    """
+    Topics of scripts waiting for review in assets/scripts. They are not in the
+    history until rendered, but a new draft must not pick the same topic.
+    """
+    folder = os.path.join(os.path.dirname(HISTORY_FILE), "scripts")
+    topics = []
+    if not os.path.isdir(folder):
+        return topics
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                draft = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(draft, dict) and draft.get("topic") and not draft.get("rendered_to"):
+            topics.append(draft["topic"])
+    return topics
 
 
 def record_topic(topic, source="", angle=""):
